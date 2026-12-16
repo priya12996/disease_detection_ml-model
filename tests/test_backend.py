@@ -1,6 +1,6 @@
 """Backend tests that run WITHOUT TensorFlow (mock predictor + demo mode).
 
-Run:  pip install fastapi httpx python-multipart Pillow numpy pytest
+Run:  pip install -r requirements-test.txt
       python -m pytest tests/ -q
 Real TensorFlow inference is intentionally not covered here — it needs the
 TF install + best_model.h5 (see README verification notes).
@@ -109,3 +109,75 @@ def test_predict_rejects_non_image_and_empty():
     assert res.status_code in (415, 422)
     res = client.post("/predict", files={"file": ("x.png", b"", "image/png")})
     assert res.status_code == 422
+
+
+def test_health_model_status_fields():
+    body = client.get("/health").json()
+    assert body["expected_output_width"] == 17  # verified in best_model.h5
+    assert body["model_file"] == "best_model.h5"
+    assert "model_file_present" in body and "rate_limit_per_minute" in body
+    assert client.get("/").json()["service"] == "plant-disease-api"
+
+
+def test_error_json_shape_and_magic_bytes():
+    # Renamed text file with an image content-type: magic bytes reject it.
+    res = client.post("/predict",
+                      files={"file": ("leaf.png", b"hello world", "image/png")})
+    assert res.status_code == 415
+    body = res.json()
+    assert body["error"]["code"] == "unsupported_media_type"
+    assert body["error"]["status"] == 415 and body["detail"]
+    # Missing file field -> structured validation error, not a stack trace.
+    res = client.post("/predict")
+    assert res.status_code == 422
+    assert res.json()["error"]["code"] == "validation_error"
+
+
+def test_oversize_upload_413(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 100)
+    res = client.post("/predict",
+                      files={"file": ("leaf.png", png_bytes(), "image/png")})
+    assert res.status_code == 413
+    assert res.json()["error"]["code"] == "file_too_large"
+
+
+def test_rate_limit_429(monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 2)
+    main._rate_hits.clear()
+    codes = [client.post(
+        "/predict",
+        files={"file": ("leaf.png", png_bytes(), "image/png")}).status_code
+        for _ in range(3)]
+    assert codes[:2] == [200, 200] and codes[2] == 429
+    main._rate_hits.clear()
+
+
+def test_predict_with_17_output_mock_model(monkeypatch):
+    """Shipped model has 17 outputs; legacy order + extra-class info."""
+    class Fake17:
+        output_shape = (None, 17)
+
+        def predict(self, batch, verbose=0):
+            probs = [0.001] * 17
+            probs[3] = 0.90   # PlantVillage (stray training class)
+            probs[16] = 0.05  # Tomato_healthy in legacy order
+            return [probs]
+
+    monkeypatch.setattr(main, "get_model", lambda: Fake17())
+    res = client.post("/predict",
+                      files={"file": ("leaf.png", png_bytes(), "image/png")})
+    body = res.json()
+    assert body["demo"] is False
+    assert body["model_output_width"] == 17
+    assert body["label_order"] == "legacy_17"
+    assert body["top_prediction"]["label"] == "PlantVillage"
+    assert body["top_prediction"]["disease"]  # never null in the UI
+    assert body["predictions"][1]["label"] == "Tomato_healthy"
+    assert "retake" in body["info"]["treatment"]
+
+
+def test_sniff_image_type():
+    assert main.sniff_image_type(png_bytes()) == "image/png"
+    assert main.sniff_image_type(b"\xff\xd8\xff\xe0rest") == "image/jpeg"
+    assert main.sniff_image_type(b"RIFFxxxxWEBP") == "image/webp"
+    assert main.sniff_image_type(b"GIF89a") is None

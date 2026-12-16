@@ -1,9 +1,10 @@
 """CLI prediction for a single leaf image.
 
-Uses labels.json (single source of truth) instead of the old 17-line
-labels.txt, which shifted every label after its extra 'Healthy' /
-'PlantVillage' entries. Preprocessing matches train_model.py:
-resize 224x224, rescale 1/255.
+Uses labels.json (single source of truth). Verified 17 Dec 2026: the
+shipped best_model.h5 has 17 outputs (Dense units=17), so the legacy
+17-line order in labels.json ("legacy_labels_17") is the correct mapping
+for this model; the 15-class list applies only to a retrained model.
+Preprocessing matches train_model.py: resize 224x224, rescale 1/255.
 
 Usage: python predict.py [image_path]   (default: test_leaf.jpg)
 Requires TensorFlow: pip install -r requirements.txt

@@ -5,74 +5,102 @@ likely conditions (disease or healthy) with confidence, symptoms, treatment
 and prevention guidance in English + Hindi headings.
 
 **Live demo:** 🟢 [disease-detection-ml-model.vercel.app](https://disease-detection-ml-model.vercel.app) _(demo mode)_
-**API:** _real model backend pending — see below_
+**API:** _real model backend ready to deploy — Hugging Face Spaces steps below_
 
 > **Demo mode:** until the backend is deployed and `API_BASE_URL` is set in
-> `config.js`, the frontend runs in a clearly-labelled demo mode with sample
+> Vercel, the frontend runs in a clearly-labelled demo mode with sample
 > predictions. It never pretends demo output came from the trained model.
+> Bundled sample buttons always show their known label, marked as demo.
 
 ## Architecture
 
 ```
 Browser (static frontend, Vercel)
   index.html / style.css / app.js / config.js
-  labels.json  <-- single source of truth for class order + disease info
-        |  POST /predict (multipart image)
+  api/config.js  <-- hands the Vercel API_BASE_URL env var to the page
+  labels.json    <-- single source of truth for class order + disease info
+        |  POST /predict (multipart image, JPG/PNG/WebP, max 10 MB)
         v
-FastAPI backend (Render)  main.py
+FastAPI backend (Hugging Face Spaces Docker, or Render)  main.py
   resize 224x224 -> /255 -> best_model.h5 (MobileNetV2) -> top-3 JSON
-  GET /health, GET /labels, env-driven CORS, flagged demo fallback
+  GET /health (model status), GET /labels, env-driven CORS,
+  upload validation (type/size/magic bytes/pixels), per-IP rate limit,
+  structured error JSON, flagged demo fallback if the model can't load
 ```
 
 - **Model:** Keras MobileNetV2 transfer learning (`train_model.py`):
   ImageNet weights, last 30 layers fine-tuned, GAP → Dense(128) → Dropout(0.3)
-  → softmax over 15 classes. Trained on a PlantVillage subset
-  (pepper 2 + potato 3 + tomato 10 classes), augmentation + `rescale=1/255`.
+  → softmax. Trained on a PlantVillage subset with augmentation +
+  `rescale=1/255`.
+- **Verified model facts (17 Dec 2026):** `best_model.h5` (23,659,472 bytes)
+  was inspected directly with h5py — Keras **2.13.1**, input
+  `(None, 224, 224, 3)`, final layer **Dense(17, softmax)**, kernel
+  `(128, 17)`. Real inference therefore needs a Keras-2 TensorFlow
+  (`tensorflow-cpu==2.15.0` on Python 3.11, pinned in `requirements.txt`);
+  TF ≥ 2.16 (Keras 3) legacy `.h5` loading is unreliable for this file.
 - **Accuracy: unknown.** No validation accuracy / confusion matrix was
-  recorded during training, and none is claimed here. Evaluate on
-  `dataset/val` before quoting any number.
+  recorded during training, and none is claimed here.
 - **Preprocessing contract:** 224×224 resize, pixels ÷ 255 — exactly as in
   training (`rescale=1./255`). Not MobileNetV2 `preprocess_input`.
 
-## Classes (index = model output index)
+## Classes — read this before trusting a label
 
-| # | Class id | Crop | Condition |
-|---|----------|------|-----------|
-| 0 | Pepper__bell___Bacterial_spot | Bell pepper | Bacterial spot |
-| 1 | Pepper__bell___healthy | Bell pepper | Healthy |
-| 2 | Potato___Early_blight | Potato | Early blight |
-| 3 | Potato___Late_blight | Potato | Late blight |
-| 4 | Potato___healthy | Potato | Healthy |
-| 5 | Tomato_Bacterial_spot | Tomato | Bacterial spot |
-| 6 | Tomato_Early_blight | Tomato | Early blight |
-| 7 | Tomato_Late_blight | Tomato | Late blight |
-| 8 | Tomato_Leaf_Mold | Tomato | Leaf mold |
-| 9 | Tomato_Septoria_leaf_spot | Tomato | Septoria leaf spot |
-| 10 | Tomato_Spider_mites_Two_spotted_spider_mite | Tomato | Two-spotted spider mite |
-| 11 | Tomato__Target_Spot | Tomato | Target spot |
-| 12 | Tomato__Tomato_YellowLeaf__Curl_Virus | Tomato | Yellow leaf curl virus |
-| 13 | Tomato__Tomato_mosaic_virus | Tomato | Mosaic virus |
-| 14 | Tomato_healthy | Tomato | Healthy |
+`train_model.py` uses `flow_from_directory('dataset/train')` (alphabetical
+folder order) and writes `labels.txt` from `class_indices`. The 15 folders
+now in `dataset/train` are, alphabetically:
 
-### Label-order derivation (the bug that was fixed)
+`Pepper__bell___Bacterial_spot, Pepper__bell___healthy, Potato___Early_blight,
+Potato___Late_blight, Potato___healthy, Tomato_Bacterial_spot,
+Tomato_Early_blight, Tomato_Late_blight, Tomato_Leaf_Mold,
+Tomato_Septoria_leaf_spot, Tomato_Spider_mites_Two_spotted_spider_mite,
+Tomato__Target_Spot, Tomato__Tomato_YellowLeaf__Curl_Virus,
+Tomato__Tomato_mosaic_virus, Tomato_healthy`
 
-`train_model.py` uses `flow_from_directory('dataset/train')`, which assigns
-`class_indices` in **alphabetical folder-name order**. `dataset/train` in this
-repo contains exactly the 15 folders above, so the table is the model output
-order. The old `labels.txt` had **17 lines** — extra `Healthy` (line 1) and
-`PlantVillage` (line 4) entries that are not class folders — which shifted
-every label after them, so predictions were named wrongly. `labels.txt` is
-now corrected to the 15 lines, and **`labels.json`** (read by both backend
-and frontend) is the single source of truth.
+**But the shipped model has 17 outputs, not 15** (verified above). At
+training time two extra folders — `Healthy` (index 0) and `PlantVillage`
+(index 3) — were present, so the correct order for this model is the
+original 17-line list, stored as `legacy_labels_17` in `labels.json`.
+`main.py` checks output width at inference: 17 → legacy order, 15 →
+`labels.json` classes (only after a retrain), anything else → explicit
+error instead of silently wrong labels. A top prediction of `PlantVillage`
+is **not a diagnosis** — the API/UI say so and ask for a retake. What images
+were in those two stray folders, and the model's accuracy, remain unknown.
 
-**Remaining uncertainty, stated plainly:** the committed `best_model.h5`
-(23.6 MB) output width was not inspected during the upgrade (TensorFlow was
-not available in that environment). If the training run that produced it had
-stray `Healthy`/`PlantVillage` folders inside `dataset/train`, the output
-layer would have 17 units. The backend therefore checks output width at
-inference: 15 → `labels.json` order, 17 → legacy 17-line order, anything
-else → explicit error instead of silently wrong labels. One-line check on a
-machine with TensorFlow: `load_model('best_model.h5').output_shape`.
+## Deploy the real backend — Hugging Face Spaces (recommended, free)
+
+Free CPU Spaces have enough RAM for TensorFlow; Render's free 512 MB does
+not (see below). Priya's steps (~5 minutes, mostly waiting for the build):
+
+1. **Sign up / log in** at [huggingface.co](https://huggingface.co)
+   (Continue with GitHub is fine), then **New → Space**. Name it e.g.
+   `plant-disease-api`, SDK: **Docker**, template: **Blank**, hardware:
+   **CPU basic (free)**, visibility: Public. Create Space.
+2. **Upload 6 files** to the Space (Files tab → Add file → Upload files):
+   `Dockerfile`, `main.py`, `labels.json`, `requirements.txt`,
+   `best_model.h5` (download it from this GitHub repo first — 23.6 MB),
+   and `SPACE_README.md` **renamed to `README.md`**. Commit. The Space
+   builds automatically (first build ~5–10 min for TensorFlow).
+3. When the Space shows **Running**, open
+   `https://<your-username>-plant-disease-api.hf.space/health` and check
+   `"model_loaded": true` and `"model_output_width": 17`. If
+   `model_loaded` is false, `demo_reason` on that page says why.
+4. **Connect the frontend:** Vercel → `disease-detection-ml-model` project →
+   Settings → Environment Variables → add
+   `API_BASE_URL = https://<your-username>-plant-disease-api.hf.space`
+   (no trailing slash) → Deployments → Redeploy. Open the live site: the
+   demo banner should switch to "Backend connected". No code edit needed —
+   `api/config.js` passes the env var to the page.
+
+Optional Space setting: `CORS_ORIGINS=https://disease-detection-ml-model.vercel.app`
+(unset already allows `*.vercel.app`).
+
+### Alternative: Render
+
+`render.yaml` is a ready blueprint (Python 3.11.9, health check `/health`).
+**Honest sizing note:** TensorFlow needs roughly 1–2 GB RAM at
+import/inference. Render free/starter (512 MB) will very likely OOM and
+serve flagged demo responses; the blueprint therefore selects the
+`standard` (2 GB) plan. Use HF Spaces if you want it free.
 
 ## Run locally
 
@@ -82,74 +110,63 @@ Frontend (demo mode works with no backend):
 python -m http.server 8000   # open http://localhost:8000
 ```
 
-Backend (real inference needs TensorFlow + the committed `best_model.h5`):
+Backend (real inference needs Python 3.11 + TensorFlow + `best_model.h5`
+from this repo root):
 
 ```bash
-python -m venv .venv && source .venv/bin/activate   # Python 3.11
+python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
+uvicorn main:app --port 8000
 curl localhost:8000/health
 curl -F file=@test_leaf.jpg localhost:8000/predict
 ```
 
-Then set `window.API_BASE_URL = "http://localhost:8000"` in `config.js`
-(or open the page with `?api=http://localhost:8000`). Without TensorFlow the
-API still starts and `/predict` returns `{"demo": true, ...}` sample results.
+Then open the frontend with `?api=http://localhost:8000`, or set
+`API_BASE_URL` in Vercel / `window.API_BASE_URL` in `config.js`.
+Without TensorFlow the API still starts and `/predict` returns
+`{"demo": true, ...}` sample results. CLI: `python predict.py test_leaf.jpg`.
 
-CLI: `python predict.py test_leaf.jpg` (top-3).
-
-Tests (no TensorFlow needed — mock model + demo fallback):
-
-```bash
-pip install fastapi httpx python-multipart Pillow numpy pytest
-python -m pytest tests/ -q
-```
-
-## Deploy
-
-1. **Backend → Render:** New → Blueprint → this repo (`render.yaml`), or a
-   Python web service with build `pip install -r requirements.txt`, start
-   `uvicorn main:app --host 0.0.0.0 --port $PORT`, Python 3.11.9.
-   **Honest sizing note:** TensorFlow is heavy (~600 MB installed, ~1–2 GB
-   RAM at import/inference). Render's free tier (512 MB) will very likely
-   OOM loading the model and also spins down when idle; use an instance with
-   ≥ 2 GB RAM for reliable real inference, or Hugging Face Spaces. If the
-   model can't load, the API serves flagged demo responses instead of
-   crashing. Set `CORS_ORIGINS` to your Vercel origin.
-2. **Frontend → Vercel:** Import this repo as a static site (root directory =
-   repo root, no build command). `vercel.json` is already present.
-3. Put the Render URL into `config.js` (`API_BASE_URL`), redeploy the
-   frontend, verify `/health` shows `model_loaded: true`, and replace the
-   live-demo placeholders above.
-
-### Future: in-browser inference (TF.js / ONNX)
-
-Converting `best_model.h5` to TensorFlow.js (or ONNX Runtime Web) would let
-the whole app run statically on Vercel with no backend. It was **not** done
-in this upgrade: TensorFlow/ONNX tooling was not available in the upgrade
-environment and the converted weights are binary shards that need a normal
-git push. To do it later, on a machine with TensorFlow:
+Tests (no TensorFlow needed — mock models, incl. a 17-output mock):
 
 ```bash
-pip install tensorflow tensorflowjs
-tensorflowjs_converter --input_format keras best_model.h5 tfjs_model/
+pip install -r requirements-test.txt
+python -m pytest tests/ -q   # 15 tests
 ```
 
-Then load `tfjs_model/model.json` in `app.js`, keep the same 224×224 + ÷255
-preprocessing and `labels.json` order, and parity-test predictions against
-`predict.py` on `test_leaf.jpg` + a few `dataset/val` images before shipping.
+## Why not in-browser TF.js / ONNX? (feasibility, re-checked 17 Dec 2026)
+
+Conversion was re-attempted on paper with fresh evidence and is **not
+shippable from this environment**, so it was not faked:
+
+- The model was not in the local workspace (only in this GitHub repo,
+  23.6 MB); it was downloaded and verified (git blob SHA matches), and its
+  17-output/Keras-2.13.1 shape confirmed via h5py.
+- Disk is no longer the blocker (~148 GB free), but the shared VM had only
+  ~0.2–0.3 GB RAM available — importing TensorFlow (1–2 GB) risks OOM.
+  The local Python is 3.12, for which the Keras-2 TF 2.15 line has no
+  wheels; TF 2.16+/Keras 3 may not load this legacy `.h5` cleanly.
+- Even a successful conversion produces binary weight shards
+  (TF.js/ONNX, ~9–14 MB), and the GitHub snapshot push used for this repo
+  only accepts UTF-8 text files (16 MiB total) — the converted model
+  cannot be committed through it. A normal `git push` from Priya's laptop
+  could, after converting there with Python 3.11 + TF 2.15 and
+  parity-testing against `predict.py` on labelled `dataset/val` images
+  (remember: 17 outputs, legacy order).
+
+The HF Spaces backend above reaches real inference sooner, with no
+conversion risk.
 
 ## Dataset note
 
-`dataset/` (≈331 MB of PlantVillage images) was committed to this repo
-before `.gitignore` covered it. It is now gitignored so no *new* dataset
-files get added, but already-tracked files remain in the repo and its
-history. Removing them properly needs a deliberate history rewrite
-(e.g. `git filter-repo --path dataset --invert-paths` + force-push, which
-rewrites every commit SHA) or moving the dataset to Kaggle/Hugging Face and
-linking it. That was **not** done here — decide first, since it breaks
-existing clones/links. The stray taxi notebook under `ml/` is unrelated
-leftover and can be removed in the same cleanup.
+`dataset/` (≈331 MB of PlantVillage images) was committed before
+`.gitignore` covered it. It is now gitignored so no *new* dataset files get
+added, but already-tracked files remain in the repo and its history.
+Removing them properly needs a deliberate history rewrite
+(e.g. `git filter-repo --path dataset --invert-paths` + force-push) or
+moving the dataset to Kaggle/Hugging Face and linking it. That was **not**
+done here — decide first, since it breaks existing clones/links. The stray
+taxi notebook under `ml/` is unrelated leftover and can be removed in the
+same cleanup. `.dockerignore` keeps the dataset out of the backend image.
 
 ## Disclaimer
 

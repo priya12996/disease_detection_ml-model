@@ -1,16 +1,17 @@
-# Render blueprint for the FastAPI inference backend.
-# WARNING (honest): TensorFlow is heavy. Render's free tier (512 MB RAM)
-# will very likely OOM while importing TensorFlow / loading best_model.h5,
-# and free instances also spin down when idle (slow cold start + model
-# reload). Plan on a paid instance with >= 2 GB RAM for reliable real
-# inference, or use Hugging Face Spaces. If the model cannot load, the API
-# still starts and serves clearly-flagged demo responses (demo: true) so
-# the frontend never breaks silently.
+# Render blueprint for the FastAPI inference backend (alternative host).
+# RECOMMENDED FREE HOST IS HUGGING FACE SPACES (see Dockerfile + README):
+# free CPU Spaces have enough RAM for TensorFlow; Render free/starter
+# (512 MB RAM) will very likely OOM importing TensorFlow / loading
+# best_model.h5, and free instances spin down when idle. That is why the
+# plan below is `standard` (2 GB) — downgrading it means accepting flagged
+# demo responses (demo: true) instead of real inference. The API still
+# starts and serves demo responses if the model cannot load, so the
+# frontend never breaks silently.
 services:
   - type: web
     name: plant-disease-api
     runtime: python
-    plan: starter
+    plan: standard
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
@@ -19,9 +20,15 @@ services:
         value: 3.11.9
       - key: MODEL_PATH
         value: best_model.h5
-      # Pin to your Vercel frontend origin after deploying it, e.g.
-      # https://your-app.vercel.app  (comma-separate multiple origins)
+      # Pin to your Vercel frontend origin, e.g.
+      # https://disease-detection-ml-model.vercel.app
       - key: CORS_ORIGINS
         sync: false
       - key: DEMO_MODE
         value: "0"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "30"
+      - key: MAX_UPLOAD_MB
+        value: "10"

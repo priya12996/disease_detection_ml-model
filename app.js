@@ -5,8 +5,34 @@
    in clearly-labelled DEMO mode with deterministic sample predictions. */
 
 const params = new URLSearchParams(location.search);
-const API_BASE = (params.get("api") || window.API_BASE_URL || "").replace(/\/$/, "");
+let API_BASE = (params.get("api") || window.API_BASE_URL || "").replace(/\/$/, "");
 const LOW_CONFIDENCE = 0.6;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/* Backend URL resolution order: ?api= > config.js > Vercel API_BASE_URL env
+   (served by /api/config) > demo mode. */
+async function resolveApiBase() {
+  if (API_BASE) return API_BASE;
+  try {
+    const res = await fetch("api/config");
+    if (res.ok) {
+      const data = await res.json();
+      if (data.apiBaseUrl) API_BASE = String(data.apiBaseUrl).replace(/\/$/, "");
+    }
+  } catch { /* static hosting without the function: stay in demo mode */ }
+  return API_BASE;
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function showError(message) {
+  const box = $("error-box");
+  box.textContent = message;
+  box.hidden = false;
+}
+function clearError() { $("error-box").hidden = true; }
 
 let CLASSES = [];
 let currentFile = null;
@@ -25,10 +51,11 @@ async function loadLabels() {
 }
 
 async function checkBackend() {
+  await resolveApiBase();
   if (!API_BASE) { showDemo(); return; }
   try {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 6000);
+    const t = setTimeout(() => ctrl.abort(), 20000); // HF Space cold start
     const res = await fetch(API_BASE + "/health", { signal: ctrl.signal });
     clearTimeout(t);
     const health = await res.json();
@@ -77,18 +104,29 @@ async function predict(file) {
     }
   }
   if (API_BASE) {
+    // A configured backend that errors must surface an honest error —
+    // never silently substitute a demo result for a real upload.
+    const form = new FormData();
+    form.append("file", file);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 90000); // cold start + inference
+    let res;
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch(API_BASE + "/predict", { method: "POST", body: form });
-      if (!res.ok) throw new Error("Backend returned " + res.status);
-      const data = await res.json();
-      if (data.demo) showDemo(); // backend up but model unavailable
-      return data;
+      res = await fetch(API_BASE + "/predict",
+        { method: "POST", body: form, signal: ctrl.signal });
     } catch (err) {
-      $("status").textContent = "Backend unreachable (" + err.message + ") — showing demo result.";
-      showDemo();
+      throw new Error(err.name === "AbortError"
+        ? "Backend ne bahut der lagayi (cold start ho sakta hai) — ek baar phir try karein."
+        : "Backend tak pahuncha nahi ja saka — internet check karke phir try karein.");
+    } finally { clearTimeout(t); }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error?.message || data?.detail ||
+        ("Backend error " + res.status);
+      throw new Error(msg);
     }
+    if (data.demo) showDemo(); // backend up but model unavailable
+    return data;
   }
   const d = await demoPredict(file);
   return toResult(d.probabilities, true);
@@ -96,15 +134,17 @@ async function predict(file) {
 
 function render(result) {
   const top = result.predictions[0];
-  const info = CLASSES.find((c) => c.id === top.label) || {};
+  // Real model has 17 outputs; "Healthy"/"PlantVillage" are not in the
+  // 15-class labels.json, so fall back to the info the backend sent.
+  const info = CLASSES.find((c) => c.id === top.label) || result.info || {};
   $("results-card").hidden = false;
   $("top-result").innerHTML =
-    `<div class="top-name">${top.crop} — ${top.disease}` +
+    `<div class="top-name">${esc(top.crop || "Leaf")} — ${esc(top.disease || top.label)}` +
     (result.sampleKnownLabel ? ' <span class="top-hi">(demo sample — known label)</span>' : result.demo ? ' <span class="top-hi">(demo)</span>' : "") + `</div>` +
-    `<div class="top-hi">${top.crop_hi || ""} · ${top.disease_hi || ""} · ` +
+    `<div class="top-hi">${esc(top.crop_hi || "")} · ${esc(top.disease_hi || "")} · ` +
     `${(top.confidence * 100).toFixed(1)}% confidence</div>`;
   $("bars").innerHTML = result.predictions.map((p) =>
-    `<div class="bar-row"><span>${p.crop} — ${p.disease}</span>` +
+    `<div class="bar-row"><span>${esc(p.crop || "Leaf")} — ${esc(p.disease || p.label)}</span>` +
     `<strong>${(p.confidence * 100).toFixed(1)}%</strong>` +
     `<div class="bar-track"><div class="bar-fill${p.healthy ? " healthy" : ""}" ` +
     `style="width:${Math.max(2, p.confidence * 100)}%"></div></div></div>`).join("");
@@ -118,15 +158,23 @@ function render(result) {
                  ["Prevention · रोकथाम", info.prevention]];
   $("info-cards").innerHTML = `<div class="info-grid">` + cards
     .filter(([, v]) => v)
-    .map(([h, v]) => `<div class="info-card"><h3>${h}</h3><p>${v}</p></div>`).join("") + `</div>`;
+    .map(([h, v]) => `<div class="info-card"><h3>${h}</h3><p>${esc(v)}</p></div>`).join("") + `</div>`;
   $("results-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 /* ---- upload handling ---- */
 function setFile(file, sample = null) {
   if (!file) return;
+  clearError();
+  if (!ALLOWED_TYPES.includes(file.type)) {
+    showError("Sirf JPG, PNG ya WebP photo choose karein. (Only JPG/PNG/WebP.)");
+    return;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    showError("Photo 10 MB se badi hai — chhoti photo try karein. (Max 10 MB.)");
+    return;
+  }
   currentSample = sample;
-  if (!file.type.startsWith("image/")) { $("status").textContent = "Please choose an image file."; return; }
   currentFile = file;
   const url = URL.createObjectURL(file);
   const img = $("preview");
@@ -146,11 +194,28 @@ $("camera-input").addEventListener("change", (e) => setFile(e.target.files[0]));
 
 $("analyze-btn").addEventListener("click", async () => {
   if (!currentFile) return;
-  $("analyze-btn").disabled = true;
-  $("status").textContent = backendLive ? "Analyzing with trained model…" : "Analyzing (demo mode)…";
-  try { render(await predict(currentFile)); $("status").textContent = "Done."; }
-  catch (err) { $("status").textContent = "Error: " + err.message; }
-  $("analyze-btn").disabled = false;
+  const btn = $("analyze-btn");
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  clearError();
+  $("spinner").hidden = false;
+  $("status").textContent = currentSample
+    ? "Demo sample ka known label dikhaya ja raha hai…"
+    : backendLive || API_BASE
+      ? "Analyzing with trained model… (pehli baar backend jaagne me 1 minute tak lag sakta hai)"
+      : "Analyzing (demo mode)…";
+  try {
+    render(await predict(currentFile));
+    $("status").textContent = "Done.";
+  } catch (err) {
+    $("results-card").hidden = true;
+    showError(err.message);
+    $("status").textContent = "Result nahi mila — upar wala message dekhein.";
+  } finally {
+    $("spinner").hidden = true;
+    btn.removeAttribute("aria-busy");
+    btn.disabled = false;
+  }
 });
 
 /* ---- generated sample leaves (canvas gradients, no external images) ---- */

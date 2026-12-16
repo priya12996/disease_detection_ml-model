@@ -18,7 +18,7 @@
 
 <div id="demo-banner" class="demo-banner" hidden>
   <strong>Demo mode</strong> — sample predictions only. Connect the backend
-  (set <code>API_BASE_URL</code> in <code>config.js</code>) for real inference
+  (set <code>API_BASE_URL</code> in Vercel env vars) for real inference
   from the trained model. <span lang="hi">यह डेमो है, असली मॉडल का परिणाम नहीं।</span>
 </div>
 <div id="live-banner" class="live-banner" hidden>Backend connected — predictions come from the trained model.</div>
@@ -28,12 +28,12 @@
     <h2>1. Leaf photo upload करें</h2>
     <div id="dropzone" tabindex="0" role="button" aria-label="Upload a leaf image">
       <p><strong>Drag &amp; drop</strong> a leaf photo here, or click to choose</p>
-      <p class="hint">एक पत्ते की साफ़, पास से ली गई फोटो — JPG / PNG</p>
-      <input type="file" id="file-input" accept="image/*" hidden>
+      <p class="hint">एक पत्ते की साफ़, पास से ली गई फोटो — JPG / PNG / WebP, max 10 MB</p>
+      <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" hidden>
     </div>
     <div class="row">
       <label class="btn secondary" for="camera-input">Camera से फोटो लें</label>
-      <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>
+      <input type="file" id="camera-input" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
       <button id="analyze-btn" class="btn" disabled>Analyze · जाँच करें</button>
     </div>
     <div class="samples">
@@ -41,7 +41,8 @@
       <div class="row" id="sample-row"></div>
     </div>
     <img id="preview" alt="Leaf preview" hidden>
-    <p id="status" role="status"></p>
+    <p id="error-box" class="error-box" role="alert" hidden></p>
+    <p class="status-row"><span id="spinner" class="spinner" hidden></span><span id="status" role="status"></span></p>
   </section>
 
   <section class="card" id="results-card" hidden>

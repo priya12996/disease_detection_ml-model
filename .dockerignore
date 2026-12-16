@@ -1,0 +1,19 @@
+# Keep the HF/Render image small: dataset (~331 MB) and frontend files are
+# not needed by the backend. best_model.h5 MUST stay included.
+dataset/
+ml/
+.git/
+__pycache__/
+*.pyc
+.venv/
+venv/
+index.html
+style.css
+app.js
+config.js
+api/
+tests/
+*.md
+!SPACE_README.md
+vercel.json
+render.yaml
