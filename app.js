@@ -11,6 +11,7 @@ const LOW_CONFIDENCE = 0.6;
 let CLASSES = [];
 let currentFile = null;
 let backendLive = false;
+let currentSample = null; // bundled sample with a known label
 
 const $ = (id) => document.getElementById(id);
 
@@ -63,6 +64,18 @@ function toResult(probabilities, demo) {
 }
 
 async function predict(file) {
+  if (currentSample) {
+    // Bundled samples are synthetic canvas images with a known label.
+    // Show that known label as a labelled demo result instead of running
+    // hash-based demo prediction, which can contradict the sample name.
+    const idx = CLASSES.findIndex((c) => c.id === currentSample.labelId);
+    if (idx >= 0) {
+      const probs = CLASSES.map((_, i) => (i === idx ? 0.7 : 0.3 / (CLASSES.length - 1)));
+      const result = toResult(probs, true);
+      result.sampleKnownLabel = true;
+      return result;
+    }
+  }
   if (API_BASE) {
     try {
       const form = new FormData();
@@ -87,7 +100,7 @@ function render(result) {
   $("results-card").hidden = false;
   $("top-result").innerHTML =
     `<div class="top-name">${top.crop} — ${top.disease}` +
-    (result.demo ? ' <span class="top-hi">(demo sample)</span>' : "") + `</div>` +
+    (result.sampleKnownLabel ? ' <span class="top-hi">(demo sample — known label)</span>' : result.demo ? ' <span class="top-hi">(demo)</span>' : "") + `</div>` +
     `<div class="top-hi">${top.crop_hi || ""} · ${top.disease_hi || ""} · ` +
     `${(top.confidence * 100).toFixed(1)}% confidence</div>`;
   $("bars").innerHTML = result.predictions.map((p) =>
@@ -110,8 +123,9 @@ function render(result) {
 }
 
 /* ---- upload handling ---- */
-function setFile(file) {
+function setFile(file, sample = null) {
   if (!file) return;
+  currentSample = sample;
   if (!file.type.startsWith("image/")) { $("status").textContent = "Please choose an image file."; return; }
   currentFile = file;
   const url = URL.createObjectURL(file);
@@ -141,9 +155,9 @@ $("analyze-btn").addEventListener("click", async () => {
 
 /* ---- generated sample leaves (canvas gradients, no external images) ---- */
 const SAMPLES = [
-  { name: "Sample: tomato early blight", seed: 6, base: ["#2e7d32", "#66bb6a"], spots: "#5d4037", n: 26 },
-  { name: "Sample: potato late blight", seed: 3, base: ["#33691e", "#7cb342"], spots: "#3e2723", n: 14 },
-  { name: "Sample: healthy pepper", seed: 1, base: ["#1b5e20", "#43a047"], spots: "#2e7d32", n: 0 },
+  { name: "Sample: tomato early blight", labelId: "Tomato_Early_blight", seed: 6, base: ["#2e7d32", "#66bb6a"], spots: "#5d4037", n: 26 },
+  { name: "Sample: potato late blight", labelId: "Potato___Late_blight", seed: 3, base: ["#33691e", "#7cb342"], spots: "#3e2723", n: 14 },
+  { name: "Sample: healthy pepper", labelId: "Pepper__bell___healthy", seed: 1, base: ["#1b5e20", "#43a047"], spots: "#2e7d32", n: 0 },
 ];
 function sampleFile(s) {
   const c = document.createElement("canvas"); c.width = c.height = 448;
@@ -168,7 +182,7 @@ function sampleFile(s) {
 SAMPLES.forEach((s) => {
   const b = document.createElement("button");
   b.className = "btn sample"; b.textContent = s.name;
-  b.addEventListener("click", async () => { setFile(await sampleFile(s)); $("analyze-btn").click(); });
+  b.addEventListener("click", async () => { setFile(await sampleFile(s), s); $("analyze-btn").click(); });
   $("sample-row").appendChild(b);
 });
 
