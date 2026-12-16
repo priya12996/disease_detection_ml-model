@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plant Disease Detection — पौधों की बीमारी पहचान</title>
+<meta name="description" content="Upload a bell pepper, potato or tomato leaf photo to detect disease with a MobileNetV2 model (15 PlantVillage classes).">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <svg class="leaf-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20C8 14 13 9 20 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+  <div>
+    <h1>Plant Disease Detection</h1>
+    <p class="subtitle">पौधों की बीमारी पहचान — शिमला मिर्च · आलू · टमाटर (15 classes, MobileNetV2)</p>
+  </div>
+</header>
+
+<div id="demo-banner" class="demo-banner" hidden>
+  <strong>Demo mode</strong> — sample predictions only. Connect the backend
+  (set <code>API_BASE_URL</code> in <code>config.js</code>) for real inference
+  from the trained model. <span lang="hi">यह डेमो है, असली मॉडल का परिणाम नहीं।</span>
+</div>
+<div id="live-banner" class="live-banner" hidden>Backend connected — predictions come from the trained model.</div>
+
+<main>
+  <section class="card">
+    <h2>1. Leaf photo upload करें</h2>
+    <div id="dropzone" tabindex="0" role="button" aria-label="Upload a leaf image">
+      <p><strong>Drag &amp; drop</strong> a leaf photo here, or click to choose</p>
+      <p class="hint">एक पत्ते की साफ़, पास से ली गई फोटो — JPG / PNG</p>
+      <input type="file" id="file-input" accept="image/*" hidden>
+    </div>
+    <div class="row">
+      <label class="btn secondary" for="camera-input">Camera से फोटो लें</label>
+      <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>
+      <button id="analyze-btn" class="btn" disabled>Analyze · जाँच करें</button>
+    </div>
+    <div class="samples">
+      <p class="hint">No leaf handy? Try a generated sample (demo):</p>
+      <div class="row" id="sample-row"></div>
+    </div>
+    <img id="preview" alt="Leaf preview" hidden>
+    <p id="status" role="status"></p>
+  </section>
+
+  <section class="card" id="results-card" hidden>
+    <h2>2. Result · परिणाम</h2>
+    <div id="top-result"></div>
+    <div id="bars"></div>
+    <p id="retake" class="retake" hidden></p>
+    <div id="info-cards"></div>
+  </section>
+
+  <section class="card">
+    <h2>Supported classes · किन बीमारियों की पहचान होती है</h2>
+    <div id="class-list" class="class-list">Loading labels…</div>
+  </section>
+
+  <p class="disclaimer">
+    <strong>Disclaimer:</strong> This is an AI estimate, not a substitute for expert
+    agronomist advice. Confirm before spraying chemicals or destroying plants.
+    Model accuracy was not recorded during training — treat results as a first
+    screening step. <span lang="hi">यह केवल एक अनुमान है; दवा छिड़कने से पहले कृषि विशेषज्ञ से सलाह लें।</span>
+  </p>
+</main>
+
+<footer>MobileNetV2 transfer learning · PlantVillage subset (pepper/potato/tomato) · FastAPI + static frontend</footer>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

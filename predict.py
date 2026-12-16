@@ -1,29 +1,49 @@
-import tensorflow as tf
-from tensorflow.keras.preprocessing import image
-import numpy as np
+"""CLI prediction for a single leaf image.
 
-# Load your trained model
-model = tf.keras.models.load_model("best_model.h5")
+Uses labels.json (single source of truth) instead of the old 17-line
+labels.txt, which shifted every label after its extra 'Healthy' /
+'PlantVillage' entries. Preprocessing matches train_model.py:
+resize 224x224, rescale 1/255.
 
-# Load class labels
-with open("labels.txt", "r") as f:
-    labels = [line.strip() for line in f.readlines()]
+Usage: python predict.py [image_path]   (default: test_leaf.jpg)
+Requires TensorFlow: pip install -r requirements.txt
+"""
 
-# Function to predict disease from an image
-def predict_disease(img_path):
-    # Load and preprocess the image
+import json
+import sys
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+
+
+def load_labels():
+    with open(BASE / "labels.json", encoding="utf-8") as f:
+        data = json.load(f)
+    return [c["id"] for c in data["classes"]], data.get("legacy_labels_17", [])
+
+
+def predict_disease(img_path, model_path=BASE / "best_model.h5"):
+    import numpy as np
+    import tensorflow as tf
+    from tensorflow.keras.preprocessing import image
+
+    labels, legacy = load_labels()
+    model = tf.keras.models.load_model(str(model_path))
     img = image.load_img(img_path, target_size=(224, 224))
-    img_array = image.img_to_array(img)
-    img_array = np.expand_dims(img_array, axis=0) / 255.0  # normalize
+    img_array = np.expand_dims(image.img_to_array(img), axis=0) / 255.0
+    predictions = model.predict(img_array, verbose=0)[0]
+    if len(predictions) == len(legacy) and len(predictions) != len(labels):
+        labels = legacy  # model trained with stray folders; see labels.json
+    if len(predictions) != len(labels):
+        raise ValueError(
+            f"Model output width {len(predictions)} does not match "
+            f"{len(labels)} labels; refusing to guess."
+        )
+    top = np.argsort(predictions)[::-1][:3]
+    return [(labels[i], float(predictions[i])) for i in top]
 
-    # Get prediction
-    predictions = model.predict(img_array)
-    predicted_class = np.argmax(predictions[0])
-    confidence = np.max(predictions[0])
 
-    return labels[predicted_class], confidence
-
-# Example usage
-img_path = "test_leaf.jpg"  # replace with your image file
-disease, conf = predict_disease(img_path)
-print(f"Predicted Disease: {disease} (Confidence: {conf:.2f})")
+if __name__ == "__main__":
+    path = sys.argv[1] if len(sys.argv) > 1 else "test_leaf.jpg"
+    for label, conf in predict_disease(path):
+        print(f"{label}: {conf:.2%}")

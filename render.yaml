@@ -1,0 +1,27 @@
+# Render blueprint for the FastAPI inference backend.
+# WARNING (honest): TensorFlow is heavy. Render's free tier (512 MB RAM)
+# will very likely OOM while importing TensorFlow / loading best_model.h5,
+# and free instances also spin down when idle (slow cold start + model
+# reload). Plan on a paid instance with >= 2 GB RAM for reliable real
+# inference, or use Hugging Face Spaces. If the model cannot load, the API
+# still starts and serves clearly-flagged demo responses (demo: true) so
+# the frontend never breaks silently.
+services:
+  - type: web
+    name: plant-disease-api
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: MODEL_PATH
+        value: best_model.h5
+      # Pin to your Vercel frontend origin after deploying it, e.g.
+      # https://your-app.vercel.app  (comma-separate multiple origins)
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DEMO_MODE
+        value: "0"
