@@ -4,8 +4,8 @@ Upload a **bell pepper / potato / tomato** leaf photo and get the top-3 most
 likely conditions (disease or healthy) with confidence, symptoms, treatment
 and prevention guidance in English + Hindi headings.
 
-**Live demo:** _placeholder — add Vercel URL after deploy_
-**API:** _placeholder — add Render URL after deploy_
+**Live demo:** 🟢 [disease-detection-ml-model.vercel.app](https://disease-detection-ml-model.vercel.app) _(demo mode)_
+**API:** _real model backend pending — see below_
 
 > **Demo mode:** until the backend is deployed and `API_BASE_URL` is set in
 > `config.js`, the frontend runs in a clearly-labelled demo mode with sample
