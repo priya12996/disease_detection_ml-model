@@ -46,8 +46,8 @@ async function loadLabels() {
   const data = await res.json();
   CLASSES = data.classes;
   $("class-list").innerHTML = CLASSES.map((c) =>
-    `<div class="class-chip"><strong>${c.crop} — ${c.name}</strong>` +
-    `<small>${c.crop_hi} · ${c.name_hi}</small></div>`).join("");
+    `<div class="class-chip"><strong>${esc(c.crop)} — ${esc(c.name)}</strong>` +
+    `<small>${esc(c.crop_hi)} · ${esc(c.name_hi)}</small></div>`).join("");
 }
 
 async function checkBackend() {
@@ -70,7 +70,11 @@ function showDemo() { backendLive = false; $("demo-banner").hidden = false; $("l
 async function demoPredict(file) {
   const buf = new Uint8Array(await file.arrayBuffer());
   let h = 2166136261;
-  for (const b of buf) { h ^= b; h = Math.imul(h, 16777619); }
+  // Sample at most ~64k positions (plus length): hashing every byte of a
+  // 10 MB photo blocks the main thread for no benefit in demo mode.
+  const step = Math.max(1, Math.floor(buf.length / 65536));
+  for (let i = 0; i < buf.length; i += step) { h ^= buf[i]; h = Math.imul(h, 16777619); }
+  h ^= buf.length; h = Math.imul(h, 16777619);
   const weights = CLASSES.map((_, i) => 1 + ((h >> (i % 24)) % 7 + 7) % 7);
   const top = Math.abs(h) % CLASSES.length;
   weights[top] += 140;
@@ -163,22 +167,47 @@ function render(result) {
 }
 
 /* ---- upload handling ---- */
-function setFile(file, sample = null) {
+let previewUrl = null;
+let fileToken = 0;
+async function setFile(file, sample = null) {
   if (!file) return;
+  const token = ++fileToken;
   clearError();
   if (!ALLOWED_TYPES.includes(file.type)) {
     showError("Sirf JPG, PNG ya WebP photo choose karein. (Only JPG/PNG/WebP.)");
+    return;
+  }
+  if (!file.size) {
+    showError("Photo khaali (0 bytes) hai — doosri photo choose karein. (Empty file.)");
     return;
   }
   if (file.size > MAX_UPLOAD_BYTES) {
     showError("Photo 10 MB se badi hai — chhoti photo try karein. (Max 10 MB.)");
     return;
   }
+  // Decode-check before enabling Analyze: a renamed/corrupt file with an
+  // image MIME type would otherwise fail late with a confusing result.
+  $("status").textContent = "Photo check ho rahi hai…";
+  try {
+    const bmp = await createImageBitmap(file);
+    const { width, height } = bmp;
+    bmp.close?.();
+    if (width < 32 || height < 32) throw new Error("too-small");
+  } catch {
+    if (token !== fileToken) return;
+    currentFile = null; currentSample = null;
+    $("analyze-btn").disabled = true;
+    showError("Photo khul nahi paayi ya bahut chhoti hai — ek saaf leaf photo (kam se kam 32×32) try karein. (Corrupt or too-small image.)");
+    $("status").textContent = "";
+    return;
+  }
+  if (token !== fileToken) return; // a newer file was chosen meanwhile
   currentSample = sample;
   currentFile = file;
-  const url = URL.createObjectURL(file);
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(file);
   const img = $("preview");
-  img.src = url; img.hidden = false;
+  img.src = previewUrl; img.hidden = false;
   $("analyze-btn").disabled = false;
   $("status").textContent = file.name + " ready — press Analyze.";
 }
@@ -189,8 +218,8 @@ dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") 
 ["dragover", "dragenter"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
 ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
 dz.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
-$("file-input").addEventListener("change", (e) => setFile(e.target.files[0]));
-$("camera-input").addEventListener("change", (e) => setFile(e.target.files[0]));
+$("file-input").addEventListener("change", (e) => { setFile(e.target.files[0]); e.target.value = ""; });
+$("camera-input").addEventListener("change", (e) => { setFile(e.target.files[0]); e.target.value = ""; });
 
 $("analyze-btn").addEventListener("click", async () => {
   if (!currentFile) return;
@@ -247,7 +276,7 @@ function sampleFile(s) {
 SAMPLES.forEach((s) => {
   const b = document.createElement("button");
   b.className = "btn sample"; b.textContent = s.name;
-  b.addEventListener("click", async () => { setFile(await sampleFile(s), s); $("analyze-btn").click(); });
+  b.addEventListener("click", async () => { await setFile(await sampleFile(s), s); if (currentFile) $("analyze-btn").click(); });
   $("sample-row").appendChild(b);
 });
 

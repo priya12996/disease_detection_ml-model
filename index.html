@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Plant Disease Detection — पौधों की बीमारी पहचान</title>
-<meta name="description" content="Upload a bell pepper, potato or tomato leaf photo to detect disease with a MobileNetV2 model (15 PlantVillage classes).">
+<meta name="description" content="Demo-mode plant leaf disease screening for bell pepper, potato and tomato. The trained MobileNetV2 model has 17 outputs; its backend is not connected yet, so results shown are labelled demo samples, not real inference.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,14 +12,17 @@
   <svg class="leaf-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20C8 14 13 9 20 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
   <div>
     <h1>Plant Disease Detection</h1>
-    <p class="subtitle">पौधों की बीमारी पहचान — शिमला मिर्च · आलू · टमाटर (15 classes, MobileNetV2)</p>
+    <p class="subtitle">पौधों की बीमारी पहचान — शिमला मिर्च · आलू · टमाटर (trained MobileNetV2 model: 17 outputs; demo below lists 15 labelled classes)</p>
   </div>
 </header>
 
-<div id="demo-banner" class="demo-banner" hidden>
-  <strong>Demo mode</strong> — sample predictions only. Connect the backend
-  (set <code>API_BASE_URL</code> in Vercel env vars) for real inference
-  from the trained model. <span lang="hi">यह डेमो है, असली मॉडल का परिणाम नहीं।</span>
+<div id="demo-banner" class="demo-banner">
+  <strong>Demo mode</strong> — sample predictions only, <strong>not</strong> real
+  inference. The trained 17-output model backend is not connected yet
+  (it needs a Hugging Face Space / backend deploy, then
+  <code>API_BASE_URL</code> in Vercel). Until the banner switches to
+  “Backend connected”, treat every result here as a demo.
+  <span lang="hi">यह डेमो है, असली मॉडल का परिणाम नहीं।</span>
 </div>
 <div id="live-banner" class="live-banner" hidden>Backend connected — predictions come from the trained model.</div>
 
