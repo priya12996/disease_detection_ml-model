@@ -9,6 +9,24 @@ let API_BASE = (params.get("api") || window.API_BASE_URL || "").replace(/\/$/, "
 const LOW_CONFIDENCE = 0.6;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
+const MIN_IMAGE_DIMENSION = 32;
+const MAX_IMAGE_PIXELS = 50 * 1000 * 1000; // matches the backend cap
+
+/* Upload validation (metadata stage; decode/size checks follow in setFile).
+   Some browsers report an empty MIME type for camera/gallery picks, so a
+   known extension is accepted there -- the decode check and the backend
+   magic-byte check still reject anything that is not a real image. */
+function validateUploadMeta(file) {
+  if (!file) return "Please choose a leaf photo first.";
+  const name = String(file.name || "").toLowerCase();
+  const typeOk = ALLOWED_TYPES.includes(file.type) ||
+    (!file.type && ALLOWED_EXTENSIONS.some((ext) => name.endsWith(ext)));
+  if (!typeOk) return "Please choose a JPG, PNG or WebP photo.";
+  if (!file.size) return "That file is empty (0 bytes) — please choose another photo.";
+  if (file.size > MAX_UPLOAD_BYTES) return "That photo is larger than 10 MB — please choose a smaller one.";
+  return null;
+}
 
 /* Backend URL resolution order: ?api= > config.js > Vercel API_BASE_URL env
    (served by /api/config) > demo mode. */
@@ -47,7 +65,7 @@ async function loadLabels() {
   CLASSES = data.classes;
   $("class-list").innerHTML = CLASSES.map((c) =>
     `<div class="class-chip"><strong>${esc(c.crop)} — ${esc(c.name)}</strong>` +
-    `<small>${esc(c.crop_hi)} · ${esc(c.name_hi)}</small></div>`).join("");
+    `<small>${c.healthy ? "Healthy class" : "Disease class"}</small></div>`).join("");
 }
 
 async function checkBackend() {
@@ -120,8 +138,8 @@ async function predict(file) {
         { method: "POST", body: form, signal: ctrl.signal });
     } catch (err) {
       throw new Error(err.name === "AbortError"
-        ? "Backend ne bahut der lagayi (cold start ho sakta hai) — ek baar phir try karein."
-        : "Backend tak pahuncha nahi ja saka — internet check karke phir try karein.");
+        ? "The backend took too long to respond (it may be cold-starting) — please try once more."
+        : "Could not reach the backend — please check your connection and try again.");
     } finally { clearTimeout(t); }
     const data = await res.json().catch(() => null);
     if (!res.ok) {
@@ -145,8 +163,8 @@ function render(result) {
   $("top-result").innerHTML =
     `<div class="top-name">${esc(top.crop || "Leaf")} — ${esc(top.disease || top.label)}` +
     (result.sampleKnownLabel ? ' <span class="top-hi">(demo sample — known label)</span>' : result.demo ? ' <span class="top-hi">(demo)</span>' : "") + `</div>` +
-    `<div class="top-hi">${esc(top.crop_hi || "")} · ${esc(top.disease_hi || "")} · ` +
-    `${(top.confidence * 100).toFixed(1)}% confidence</div>`;
+    `<div class="top-hi">${(top.confidence * 100).toFixed(1)}% confidence` +
+    `${result.demo ? " (demo sample — not from the trained model)" : ""}</div>`;
   $("bars").innerHTML = result.predictions.map((p) =>
     `<div class="bar-row"><span>${esc(p.crop || "Leaf")} — ${esc(p.disease || p.label)}</span>` +
     `<strong>${(p.confidence * 100).toFixed(1)}%</strong>` +
@@ -155,11 +173,10 @@ function render(result) {
   const low = top.confidence < LOW_CONFIDENCE;
   $("retake").hidden = !low;
   if (low) $("retake").textContent =
-    "Confidence kam hai — ek patti ki paas se, achhi roshni me, saade background par dobara photo lein. " +
-    "(Low confidence: retake a close, well-lit photo of a single leaf.)";
-  const cards = [["Symptoms · लक्षण", info.symptoms],
-                 ["Treatment · उपचार", info.treatment],
-                 ["Prevention · रोकथाम", info.prevention]];
+    "Low confidence — please retake a close, well-lit photo of a single leaf against a plain background.";
+  const cards = [["Symptoms", info.symptoms],
+                 ["Treatment", info.treatment],
+                 ["Prevention", info.prevention]];
   $("info-cards").innerHTML = `<div class="info-grid">` + cards
     .filter(([, v]) => v)
     .map(([h, v]) => `<div class="info-card"><h3>${h}</h3><p>${esc(v)}</p></div>`).join("") + `</div>`;
@@ -173,31 +190,23 @@ async function setFile(file, sample = null) {
   if (!file) return;
   const token = ++fileToken;
   clearError();
-  if (!ALLOWED_TYPES.includes(file.type)) {
-    showError("Sirf JPG, PNG ya WebP photo choose karein. (Only JPG/PNG/WebP.)");
-    return;
-  }
-  if (!file.size) {
-    showError("Photo khaali (0 bytes) hai — doosri photo choose karein. (Empty file.)");
-    return;
-  }
-  if (file.size > MAX_UPLOAD_BYTES) {
-    showError("Photo 10 MB se badi hai — chhoti photo try karein. (Max 10 MB.)");
-    return;
-  }
+  const metaError = validateUploadMeta(file);
+  if (metaError) { showError(metaError); return; }
   // Decode-check before enabling Analyze: a renamed/corrupt file with an
   // image MIME type would otherwise fail late with a confusing result.
-  $("status").textContent = "Photo check ho rahi hai…";
+  $("status").textContent = "Checking the photo…";
   try {
     const bmp = await createImageBitmap(file);
     const { width, height } = bmp;
     bmp.close?.();
-    if (width < 32 || height < 32) throw new Error("too-small");
+    if (width < MIN_IMAGE_DIMENSION || height < MIN_IMAGE_DIMENSION)
+      throw new Error("too-small");
+    if (width * height > MAX_IMAGE_PIXELS) throw new Error("too-many-pixels");
   } catch {
     if (token !== fileToken) return;
     currentFile = null; currentSample = null;
     $("analyze-btn").disabled = true;
-    showError("Photo khul nahi paayi ya bahut chhoti hai — ek saaf leaf photo (kam se kam 32×32) try karein. (Corrupt or too-small image.)");
+    showError("That image could not be opened, is smaller than 32×32 pixels, or is too large in pixels — please try a clear leaf photo.");
     $("status").textContent = "";
     return;
   }
@@ -229,9 +238,9 @@ $("analyze-btn").addEventListener("click", async () => {
   clearError();
   $("spinner").hidden = false;
   $("status").textContent = currentSample
-    ? "Demo sample ka known label dikhaya ja raha hai…"
+    ? "Showing the known label for this demo sample…"
     : backendLive || API_BASE
-      ? "Analyzing with trained model… (pehli baar backend jaagne me 1 minute tak lag sakta hai)"
+      ? "Analyzing with the trained model… (the first request can take up to a minute while the backend wakes up)"
       : "Analyzing (demo mode)…";
   try {
     render(await predict(currentFile));
@@ -239,7 +248,7 @@ $("analyze-btn").addEventListener("click", async () => {
   } catch (err) {
     $("results-card").hidden = true;
     showError(err.message);
-    $("status").textContent = "Result nahi mila — upar wala message dekhein.";
+    $("status").textContent = "No result — please see the message above.";
   } finally {
     $("spinner").hidden = true;
     btn.removeAttribute("aria-busy");

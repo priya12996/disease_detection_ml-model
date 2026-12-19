@@ -235,6 +235,11 @@ def preprocess_image(data: bytes):
             raise HTTPException(
                 status_code=422,
                 detail="Image is too large in pixels — please resize it first.")
+        if img.width < 32 or img.height < 32:
+            raise HTTPException(
+                status_code=422,
+                detail="Image is too small (minimum 32x32 pixels) — "
+                       "please upload a clearer, larger leaf photo.")
         img = img.convert("RGB")
     except HTTPException:
         raise

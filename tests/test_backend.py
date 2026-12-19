@@ -181,3 +181,10 @@ def test_sniff_image_type():
     assert main.sniff_image_type(b"\xff\xd8\xff\xe0rest") == "image/jpeg"
     assert main.sniff_image_type(b"RIFFxxxxWEBP") == "image/webp"
     assert main.sniff_image_type(b"GIF89a") is None
+
+
+def test_predict_rejects_too_small_image():
+    res = client.post("/predict", files={
+        "file": ("tiny.png", png_bytes(size=(16, 16)), "image/png")})
+    assert res.status_code == 422
+    assert "too small" in res.json()["detail"]

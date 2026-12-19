@@ -1,8 +1,8 @@
-# Plant Disease Detection — पौधों की बीमारी पहचान
+# Plant Disease Detection
 
 Upload a **bell pepper / potato / tomato** leaf photo and get the top-3 most
 likely conditions (disease or healthy) with confidence, symptoms, treatment
-and prevention guidance in English + Hindi headings.
+and prevention guidance. The UI is in English.
 
 **Live demo:** 🟢 [disease-detection-ml-model.vercel.app](https://disease-detection-ml-model.vercel.app) _(demo mode)_
 **API:** _real model backend ready to deploy — Hugging Face Spaces steps below_
