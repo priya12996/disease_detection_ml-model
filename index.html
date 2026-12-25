@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Plant Disease Detection</title>
-<meta name="description" content="Plant leaf disease screening for bell pepper, potato and tomato using the retrained MobileNetV2 CNN model (15 classes, 93.3% held-out test accuracy), running in your browser with ONNX Runtime Web. Real inference — no demo predictions.">
+<meta name="description" content="Plant leaf disease detection for 15 crops.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,17 +12,16 @@
   <svg class="leaf-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20C8 14 13 9 20 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
   <div>
     <h1>Plant Disease Detection</h1>
-    <p class="subtitle">Bell pepper · Potato · Tomato — retrained MobileNetV2 CNN (15 classes), running in your browser</p>
+    <p class="subtitle">42 leaf conditions · 15 crops</p>
   </div>
 </header>
 
 <main>
   <section class="card">
-    <h2>1. Upload a leaf photo</h2>
+    <h2>Upload a leaf photo</h2>
     <div id="dropzone" tabindex="0" role="button" aria-label="Upload a leaf image">
-      <p><strong>Drag &amp; drop</strong> a leaf photo here, or click to choose</p>
-      <p class="hint">A clear, close-up photo of one leaf — JPG / PNG / WebP, max 10 MB, at least 32×32 pixels</p>
-      <p class="hint">Only bell pepper, potato and tomato leaves: other plants are outside this model's classes and will be forced into one of them, sometimes confidently.</p>
+      <p><strong>Drag &amp; drop</strong> or click to choose</p>
+      <p class="hint">One clear leaf · JPG / PNG / WebP · max 10 MB</p>
       <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" hidden>
     </div>
     <div class="row">
@@ -31,7 +30,7 @@
       <button id="analyze-btn" class="btn" disabled>Analyze</button>
     </div>
     <div class="samples">
-      <p class="hint">No leaf handy? Try a real sample leaf photo (PlantVillage validation set) — it runs through the same trained model, and the button shows its true label:</p>
+      <p class="hint">Samples:</p>
       <div class="row" id="sample-row"></div>
     </div>
     <img id="preview" alt="Leaf preview" hidden>
@@ -40,7 +39,7 @@
   </section>
 
   <section class="card" id="results-card" hidden>
-    <h2>2. Result</h2>
+    <h2>Result</h2>
     <div id="top-result"></div>
     <div id="bars"></div>
     <p id="sample-note" class="hint" hidden></p>
@@ -48,22 +47,13 @@
     <div id="info-cards"></div>
   </section>
 
-  <section class="card">
-    <h2>Supported classes</h2>
-    <div id="class-list" class="class-list">Loading labels…</div>
-    <p class="hint">The retrained model covers exactly these 15 classes. Leaves outside bell pepper / potato / tomato are out of scope.</p>
-  </section>
+  <details class="card">
+    <summary>Supported crops</summary>
+    <div id="class-list" class="class-list"></div>
+  </details>
 
-  <p class="disclaimer">
-    <strong>Disclaimer:</strong> This is an AI estimate, not a substitute for expert
-    agronomist advice. Confirm before spraying chemicals or destroying plants.
-    The retrained model scored 93.3% top-1 accuracy on 3,097 held-out
-    PlantVillage test images, but real-field photos differ from dataset
-    photos — treat results as a first screening step, not a diagnosis.
-  </p>
+  <p class="disclaimer">AI estimate only — confirm with an expert before treating plants.</p>
 </main>
-
-<footer>MobileNetV2 CNN transfer learning · PlantVillage subset (pepper/potato/tomato) · ONNX Runtime Web (in-browser inference)</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.min.js"></script>
 <script src="app.js"></script>

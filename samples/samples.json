@@ -1,27 +1,27 @@
 [
   {
-    "name": "Sample: bell pepper bacterial spot",
-    "true_label": "Pepper__bell___Bacterial_spot",
-    "file": "samples/pepper-bacterial-spot.jpg.b64.txt",
-    "source": "PlantVillage validation image from dataset/val/Pepper__bell___Bacterial_spot/",
-    "bytes": 26496
+    "name": "Apple scab",
+    "true_label": "Apple___Apple_scab",
+    "file": "samples/apple-scab.jpg.b64.txt",
+    "source": "Validation-split image from training dataset (PlantVillage / RoseLeafSet augmented)",
+    "bytes": 25182
   },
   {
-    "name": "Sample: potato early blight",
-    "true_label": "Potato___Early_blight",
-    "file": "samples/potato-early-blight.jpg.b64.txt",
-    "source": "PlantVillage validation image from dataset/val/Potato___Early_blight/",
-    "bytes": 17949
+    "name": "Rose black spot",
+    "true_label": "Rose___Black_spot",
+    "file": "samples/rose-black-spot.jpg.b64.txt",
+    "source": "Validation-split image from training dataset (PlantVillage / RoseLeafSet augmented)",
+    "bytes": 39005
   },
   {
-    "name": "Sample: tomato yellow leaf curl virus",
+    "name": "Tomato yellow leaf curl",
     "true_label": "Tomato__Tomato_YellowLeaf__Curl_Virus",
     "file": "samples/tomato-yellow-leaf-curl.jpg.b64.txt",
     "source": "PlantVillage validation image from dataset/val/Tomato__Tomato_YellowLeaf__Curl_Virus/",
     "bytes": 16243
   },
   {
-    "name": "Sample: healthy tomato",
+    "name": "Healthy tomato",
     "true_label": "Tomato_healthy",
     "file": "samples/tomato-healthy.jpg.b64.txt",
     "source": "PlantVillage validation image from dataset/val/Tomato_healthy/",

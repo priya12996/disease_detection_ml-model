@@ -27,7 +27,9 @@ def test_real_cnn_inference_no_demo_prediction_path():
     assert "banner" not in INDEX.lower()  # Priya: no banner on the page
     assert "onnxruntime-web@1.21.0" in INDEX
     assert "InferenceSession.create" in APP_JS
-    assert "MODEL_LABELS" in APP_JS  # 15-class label order
+    assert "MODEL_LABELS" in APP_JS
+    assert "42" in APP_JS  # 42-class label order
+    assert "Supported crops" in INDEX
     # The old demo/sample prediction machinery must stay gone.
     for gone in ("demoPredict", "demo-banner", "showDemo", "sampleKnownLabel",
                  "generated sample", "API_BASE + \"/predict\""):
@@ -37,7 +39,8 @@ def test_real_cnn_inference_no_demo_prediction_path():
 def test_preprocessing_matches_training():
     assert "imageSmoothingEnabled = true" in APP_JS  # bilinear resize
     assert "/ 255" in APP_JS  # rescale=1./255, not preprocess_input
-    assert "[1, 3, 224, 224]" in APP_JS
+    assert "TTA_VIEWS" in APP_JS  # test-time augmentation batch
+    assert "[TTA_VIEWS.length, 3, 224, 224]" in APP_JS
 
 
 def test_upload_validation_rules_present():
@@ -51,20 +54,21 @@ def test_upload_validation_rules_present():
 
 
 def test_bundled_onnx_model_chunks_match_manifest():
-    manifest = json.loads((ROOT / "model-v2" / "manifest.json").read_text())
-    b64 = "".join((ROOT / "model-v2" / name).read_text()
+    manifest = json.loads((ROOT / "model-v3" / "manifest.json").read_text())
+    b64 = "".join((ROOT / "model-v3" / name).read_text()
                   for name in manifest["chunks"])
     model = base64.b64decode("".join(b64.split()))
     assert len(model) == manifest["onnx_bytes"]
     assert hashlib.sha256(model).hexdigest() == manifest["onnx_sha256"]
-    assert manifest["output"]["shape"] == [1, 15]
-    assert manifest["metrics"]["test_accuracy_fp16_onnx"] > 0.9
+    assert manifest["output"]["shape"] == ["batch", 42]
+    assert manifest["metrics"]["test_accuracy"] > 0.85
 
 
 def test_real_sample_leaves_present_and_labelled():
     samples = json.loads((ROOT / "samples" / "samples.json").read_text())
     labels = json.loads((ROOT / "labels.json").read_text())
     known = {c["id"] for c in labels["classes"]}
+    assert len(known) == 42
     assert len(samples) >= 3
     for sample in samples:
         assert sample["true_label"] in known

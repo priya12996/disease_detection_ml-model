@@ -1,17 +1,13 @@
 "use strict";
-/* Plant Disease Detection frontend — real CNN inference in the browser.
-   Retrained MobileNetV2 CNN (15 classes; ImageNet frozen base + trained
-   Dense128 head, held-out test accuracy 93.3% on 3,097 images) exported to
-   ONNX (float16 weights, BatchNorm folded; see model-v2/manifest.json and
-   README) and run here via ONNX Runtime Web (WASM). There is NO
-   demo/sample prediction path: if the model cannot load, the UI shows an
-   error instead of a fake result. Labels/info come from labels.json;
-   output order is its 15 "classes" (alphabetical).
-   Preprocessing matches retraining: bilinear resize 224x224, pixels / 255
-   (the ONNX graph scales to [-1, 1] for MobileNetV2). */
+/* Plant Disease Detection — real CNN inference in the browser.
+   MobileNetV2 (frozen ImageNet base) + ensemble of trained heads,
+   42 classes, ONNX Runtime Web. Test-time augmentation: 5 views
+   (original, flips, ±12° rotations) averaged. No demo path: if the
+   model cannot load, the UI shows an error. */
 
 const ORT_WASM_PATHS = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/";
-const MODEL_MANIFEST_URL = "model-v2/manifest.json";
+const MODEL_MANIFEST_URL = "model-v3/manifest.json";
+const MODEL_DIR = "model-v3/";
 const LOW_CONFIDENCE = 0.6;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -45,9 +41,9 @@ function showError(message) {
 function clearError() { $("error-box").hidden = true; }
 function setStatus(message) { $("status").textContent = message; }
 
-let CLASSES = [];        // 15 labelled classes with disease info
-let MODEL_LABELS = [];   // 15-class output order of the retrained model
-let INFO_BY_ID = {};     // label id -> display info (15 classes)
+let CLASSES = [];
+let MODEL_LABELS = [];
+let INFO_BY_ID = {};
 let currentFile = null;
 let currentSample = null; // real sample leaf with a known true label
 
@@ -59,13 +55,15 @@ async function loadLabels() {
   const data = await res.json();
   CLASSES = data.classes;
   MODEL_LABELS = CLASSES.map((c) => c.id);
-  if (MODEL_LABELS.length !== 15)
-    throw new Error("labels.json classes must list the model's 15 outputs");
+  if (MODEL_LABELS.length !== 42)
+    throw new Error("labels.json classes must list the model's 42 outputs");
   INFO_BY_ID = {};
   for (const c of CLASSES) INFO_BY_ID[c.id] = c;
-  $("class-list").innerHTML = CLASSES.map((c) =>
-    `<div class="class-chip"><strong>${esc(c.crop)} — ${esc(c.name)}</strong>` +
-    `<small>${c.healthy ? "Healthy class" : "Disease class"}</small></div>`).join("");
+  const byCrop = {};
+  for (const c of CLASSES) (byCrop[c.crop] ||= []).push(c.name);
+  $("class-list").innerHTML = Object.entries(byCrop).map(([crop, names]) =>
+    `<div class="class-chip"><strong>${esc(crop)}</strong>` +
+    `<small>${esc(names.join(", "))}</small></div>`).join("");
 }
 
 /* ---- trained-model loading (ONNX Runtime Web, WASM) ---- */
@@ -87,13 +85,13 @@ async function sha256Hex(bytes) {
 
 async function loadModel() {
   if (typeof ort === "undefined")
-    throw new Error("ONNX Runtime Web did not load (CDN unreachable) — check your connection and reload the page.");
-  setStatus("Loading the trained CNN model (first time only, ~4.8 MB)…");
+    throw new Error("Model could not load — check your connection and reload.");
+  setStatus("Loading model…");
   const manifestRes = await fetch(MODEL_MANIFEST_URL);
   if (!manifestRes.ok) throw new Error("Model manifest could not be loaded (HTTP " + manifestRes.status + ").");
   const manifest = await manifestRes.json();
   const chunkTexts = await Promise.all(manifest.chunks.map(async (name) => {
-    const res = await fetch("model-v2/" + name);
+    const res = await fetch(MODEL_DIR + name);
     if (!res.ok) throw new Error("Model chunk " + name + " could not be loaded (HTTP " + res.status + ").");
     return res.text();
   }));
@@ -122,26 +120,42 @@ function getSession() {
   return sessionPromise;
 }
 
-/* Preprocess exactly as in retraining: bilinear resize to 224x224 and
-   rescale pixels by 1/255 (the ONNX graph then scales to [-1, 1]).
-   Returns NCHW float32. */
+/* Preprocess as in training (bilinear 224x224, /255) for 5 TTA views:
+   original, horizontal flip, vertical flip, +12 and -12 degree rotations.
+   Returns one NCHW batch [5, 3, 224, 224]. */
+const TTA_VIEWS = [
+  (ctx) => {},
+  (ctx) => ctx.scale(-1, 1),
+  (ctx) => ctx.scale(1, -1),
+  (ctx) => ctx.rotate(12 * Math.PI / 180),
+  (ctx) => ctx.rotate(-12 * Math.PI / 180),
+];
 async function preprocess(file) {
   const bmp = await createImageBitmap(file);
   try {
+    const plane = 224 * 224;
+    const input = new Float32Array(TTA_VIEWS.length * 3 * plane);
     const canvas = document.createElement("canvas");
     canvas.width = 224;
     canvas.height = 224;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.imageSmoothingEnabled = true; // bilinear, as in retraining
-    ctx.drawImage(bmp, 0, 0, 224, 224);
-    const { data } = ctx.getImageData(0, 0, 224, 224);
-    const input = new Float32Array(3 * 224 * 224);
-    const plane = 224 * 224;
-    for (let i = 0; i < plane; i++) {
-      input[i] = data[i * 4] / 255;             // R
-      input[plane + i] = data[i * 4 + 1] / 255; // G
-      input[2 * plane + i] = data[i * 4 + 2] / 255; // B
-    }
+    TTA_VIEWS.forEach((view, v) => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, 224, 224);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, 224, 224);
+      ctx.imageSmoothingEnabled = true;
+      ctx.translate(112, 112);
+      view(ctx);
+      ctx.drawImage(bmp, -112, -112, 224, 224);
+      const { data } = ctx.getImageData(0, 0, 224, 224);
+      const base = v * 3 * plane;
+      for (let i = 0; i < plane; i++) {
+        input[base + i] = data[i * 4] / 255;
+        input[base + plane + i] = data[i * 4 + 1] / 255;
+        input[base + 2 * plane + i] = data[i * 4 + 2] / 255;
+      }
+    });
     return input;
   } finally {
     bmp.close?.();
@@ -170,11 +184,16 @@ function toResult(probabilities) {
 
 async function predict(file) {
   const session = await getSession();
-  setStatus("Analyzing with the trained MobileNetV2 CNN…");
+  setStatus("Analyzing…");
   const inputData = await preprocess(file);
-  const tensor = new ort.Tensor("float32", inputData, [1, 3, 224, 224]);
+  const tensor = new ort.Tensor("float32", inputData,
+    [TTA_VIEWS.length, 3, 224, 224]);
   const outputs = await session.run({ input: tensor });
-  const probabilities = Array.from(outputs.probabilities.data);
+  const flat = outputs.probabilities.data;
+  const n = MODEL_LABELS.length;
+  const probabilities = new Array(n).fill(0);
+  for (let v = 0; v < TTA_VIEWS.length; v++)
+    for (let i = 0; i < n; i++) probabilities[i] += flat[v * n + i] / TTA_VIEWS.length;
   return toResult(probabilities);
 }
 
@@ -184,7 +203,7 @@ function render(result) {
   $("results-card").hidden = false;
   $("top-result").innerHTML =
     `<div class="top-name">${esc(top.crop)} — ${esc(top.disease)}</div>` +
-    `<div class="top-hi">${(top.confidence * 100).toFixed(1)}% confidence (trained CNN, in-browser)</div>`;
+    `<div class="top-hi">${(top.confidence * 100).toFixed(1)}% confidence</div>`;
   $("bars").innerHTML = result.predictions.map((p) =>
     `<div class="bar-row"><span>${esc(p.crop)} — ${esc(p.disease)}</span>` +
     `<strong>${(p.confidence * 100).toFixed(1)}%</strong>` +
@@ -194,16 +213,15 @@ function render(result) {
   if (currentSample) {
     const trueInfo = INFO_BY_ID[currentSample.true_label] || {};
     note.hidden = false;
-    note.textContent = "Sample true label: " +
-      (trueInfo.crop ? trueInfo.crop + " — " + trueInfo.name : currentSample.true_label) +
-      ". The prediction above is the trained model's own output on this photo.";
+    note.textContent = "True label: " +
+      (trueInfo.crop ? trueInfo.crop + " — " + trueInfo.name : currentSample.true_label);
   } else {
     note.hidden = true;
   }
   const retake = $("retake");
   if (top.confidence < LOW_CONFIDENCE) {
     retake.hidden = false;
-    retake.textContent = "Low confidence — please retake a close, well-lit photo of a single leaf against a plain background. Leaves outside bell pepper / potato / tomato are outside this model's classes.";
+    retake.textContent = "Low confidence — try a clearer photo of one leaf.";
   } else {
     retake.hidden = true;
   }
@@ -227,7 +245,7 @@ async function setFile(file, sample = null) {
   if (metaError) { showError(metaError); return; }
   // Decode-check before enabling Analyze: a renamed/corrupt file with an
   // image MIME type would otherwise fail late with a confusing result.
-  setStatus("Checking the photo…");
+  setStatus("");
   try {
     const bmp = await createImageBitmap(file);
     const { width, height } = bmp;
@@ -239,7 +257,7 @@ async function setFile(file, sample = null) {
     if (token !== fileToken) return;
     currentFile = null; currentSample = null;
     $("analyze-btn").disabled = true;
-    showError("That image could not be opened, is smaller than 32×32 pixels, or is too large in pixels — please try a clear leaf photo.");
+    showError("That image could not be opened — please try a clear leaf photo.");
     setStatus("");
     return;
   }
@@ -251,7 +269,7 @@ async function setFile(file, sample = null) {
   const img = $("preview");
   img.src = previewUrl; img.hidden = false;
   $("analyze-btn").disabled = false;
-  setStatus(file.name + " ready — press Analyze.");
+  setStatus("");
 }
 
 const dz = $("dropzone");
@@ -272,11 +290,11 @@ $("analyze-btn").addEventListener("click", async () => {
   $("spinner").hidden = false;
   try {
     render(await predict(currentFile));
-    setStatus("Done — prediction from the trained CNN model.");
+    setStatus("Done.");
   } catch (err) {
     $("results-card").hidden = true;
     showError(err.message || "The model could not analyze this photo — please try again.");
-    setStatus("No result — please see the message above.");
+    setStatus("");
   } finally {
     $("spinner").hidden = true;
     btn.removeAttribute("aria-busy");
@@ -299,7 +317,7 @@ async function loadSamples() {
     b.addEventListener("click", async () => {
       try {
         clearError();
-        setStatus("Loading sample photo…");
+        setStatus("");
         const fileRes = await fetch(sample.file);
         if (!fileRes.ok) throw new Error("Sample photo could not be loaded (HTTP " + fileRes.status + ").");
         const bytes = base64ToBytes(await fileRes.text());
@@ -318,6 +336,4 @@ async function loadSamples() {
 
 loadLabels()
   .then(loadSamples)
-  .catch(() => {
-    $("class-list").textContent = "Could not load labels.json — serve this folder over HTTP (not file://).";
-  });
+  .catch(() => showError("Could not load — please reload the page."));

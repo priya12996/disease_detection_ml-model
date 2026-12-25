@@ -145,18 +145,33 @@ def build(weights, head, out_path, mode="fp16", dynamic_batch=False,
         outputs = [helper.make_tensor_value_info(
             "features", TensorProto.FLOAT, [batch, 1280])]
     else:
-        k = g.weight("dense_kernel", np.transpose(head["dense_kernel"], (1, 0)))
-        b = g.weight("dense_bias", head["dense_bias"])
-        g.node("Gemm", ["flat_out", k, b], ["dense_out"], name="dense", transB=1)
-        g.node("Relu", ["dense_out"], ["dense_relu_out"], name="dense_relu")
-        k = g.weight("dense_1_kernel", np.transpose(head["out_kernel"], (1, 0)))
-        b = g.weight("dense_1_bias", head["out_bias"])
-        g.node("Gemm", ["dense_relu_out", k, b], ["logits"],
-               name="dense_1", transB=1)
-        g.node("Softmax", ["logits"], ["probabilities"], name="softmax", axis=1)
+        # head: single dict, or list of dicts = ensemble of heads whose
+        # softmax probabilities are averaged in-graph (shared backbone).
+        heads = head if isinstance(head, list) else [head]
+        prob_names = []
+        for hi, hd in enumerate(heads):
+            pre = "" if len(heads) == 1 else f"head{hi}_"
+            k = g.weight(pre + "dense_kernel",
+                         np.transpose(hd["dense_kernel"], (1, 0)))
+            b = g.weight(pre + "dense_bias", hd["dense_bias"])
+            g.node("Gemm", ["flat_out", k, b], [pre + "dense_out"],
+                   name=pre + "dense", transB=1)
+            g.node("Relu", [pre + "dense_out"], [pre + "dense_relu_out"],
+                   name=pre + "dense_relu")
+            k = g.weight(pre + "dense_1_kernel",
+                         np.transpose(hd["out_kernel"], (1, 0)))
+            b = g.weight(pre + "dense_1_bias", hd["out_bias"])
+            g.node("Gemm", [pre + "dense_relu_out", k, b],
+                   [pre + "logits"], name=pre + "dense_1", transB=1)
+            out_name = "probabilities" if len(heads) == 1 else pre + "probs"
+            g.node("Softmax", [pre + "logits"], [out_name],
+                   name=pre + "softmax", axis=1)
+            prob_names.append(out_name)
+        if len(heads) > 1:
+            g.node("Mean", prob_names, ["probabilities"], name="ensemble_mean")
         outputs = [helper.make_tensor_value_info(
             "probabilities", TensorProto.FLOAT,
-            [batch, int(head["out_bias"].shape[0])])]
+            [batch, int(heads[0]["out_bias"].shape[0])])]
     graph = helper.make_graph(
         g.nodes, "plant_disease_mobilenetv2",
         [helper.make_tensor_value_info("input", TensorProto.FLOAT,

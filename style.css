@@ -8,8 +8,6 @@ h1{margin:0;font-size:1.5rem}
 main{max-width:860px;margin:0 auto;padding:18px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 1px 4px rgba(20,60,20,.06)}
 h2{margin-top:0;font-size:1.1rem;color:var(--green-dark)}
-.demo-banner{background:var(--amber-bg);color:var(--amber);border-bottom:2px solid var(--amber);padding:12px 20px;text-align:center}
-.live-banner{background:#dcfce7;color:var(--green-dark);padding:10px 20px;text-align:center}
 #dropzone{border:2px dashed var(--green);border-radius:12px;padding:28px 16px;text-align:center;cursor:pointer;background:#f0f7ea}
 #dropzone.drag{background:#d9edc9}
 #dropzone:focus{outline:3px solid var(--green);outline-offset:2px}
@@ -36,9 +34,10 @@ h2{margin-top:0;font-size:1.1rem;color:var(--green-dark)}
 .class-chip{border:1px solid var(--border);border-radius:9px;padding:9px 11px;font-size:.92rem;background:#fbfef8}
 .class-chip small{color:var(--muted);display:block}
 .disclaimer{color:var(--muted);font-size:.9rem;line-height:1.5}
-footer{text-align:center;color:var(--muted);padding:18px;font-size:.88rem}
 @media(max-width:560px){h1{font-size:1.2rem}.btn{flex:1;text-align:center}}
 .error-box{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:9px;padding:12px;margin-top:14px}
 .status-row{display:flex;align-items:center;gap:10px;color:var(--muted);min-height:1.2em}
 .spinner{width:18px;height:18px;flex:none;border:3px solid var(--border);border-top-color:var(--green);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+details.card summary{cursor:pointer;font-weight:700;color:var(--green-dark)}
+details.card .class-list{margin-top:12px}
