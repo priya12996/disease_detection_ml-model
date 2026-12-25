@@ -1,41 +1,23 @@
 "use strict";
 /* Plant Disease Detection frontend — real CNN inference in the browser.
-   The trained Keras MobileNetV2 model (best_model.h5, 17 outputs) was
-   converted to ONNX (float16 weights, BatchNorm folded; see
-   tools/convert_h5_to_onnx.py and model-v1/manifest.json) and runs here via
-   ONNX Runtime Web (WASM). There is NO demo/sample prediction path: if the
-   model cannot load, the UI shows an error instead of a fake result.
-   Labels/info come from labels.json — the same single source of truth the
-   optional FastAPI backend (main.py) reads. Output order is
-   labels.json "legacy_labels_17" (the shipped model has 17 outputs).
-   Preprocessing matches training exactly: resize 224x224, pixels / 255. */
+   Retrained MobileNetV2 CNN (15 classes; ImageNet frozen base + trained
+   Dense128 head, held-out test accuracy 93.3% on 3,097 images) exported to
+   ONNX (float16 weights, BatchNorm folded; see model-v2/manifest.json and
+   README) and run here via ONNX Runtime Web (WASM). There is NO
+   demo/sample prediction path: if the model cannot load, the UI shows an
+   error instead of a fake result. Labels/info come from labels.json;
+   output order is its 15 "classes" (alphabetical).
+   Preprocessing matches retraining: bilinear resize 224x224, pixels / 255
+   (the ONNX graph scales to [-1, 1] for MobileNetV2). */
 
 const ORT_WASM_PATHS = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/";
-const MODEL_MANIFEST_URL = "model-v1/manifest.json";
+const MODEL_MANIFEST_URL = "model-v2/manifest.json";
 const LOW_CONFIDENCE = 0.6;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 const MIN_IMAGE_DIMENSION = 32;
 const MAX_IMAGE_PIXELS = 50 * 1000 * 1000;
-
-/* Display info for the two extra classes the shipped 17-output model can
-   return (mirrors LEGACY_EXTRA_INFO in main.py). They have no disease card
-   in labels.json; never render nulls. */
-const LEGACY_EXTRA_INFO = {
-  Healthy: {
-    crop: "Leaf", name: "Healthy", healthy: true,
-    symptoms: "Model's generic 'Healthy' class (from training folders).",
-    treatment: "No treatment suggested by this class. Keep monitoring.",
-    prevention: "Regular scouting, balanced fertiliser, good airflow.",
-  },
-  PlantVillage: {
-    crop: "Leaf", name: "Uncertain (PlantVillage class)", healthy: null,
-    symptoms: "The model picked its stray 'PlantVillage' training class, which is not a real diagnosis.",
-    treatment: "Do not act on this result — retake a close, well-lit photo of a single leaf and try again.",
-    prevention: "—",
-  },
-};
 
 /* Upload validation (metadata stage; decode/size checks follow in setFile).
    Some browsers report an empty MIME type for camera/gallery picks, so a
@@ -64,8 +46,8 @@ function clearError() { $("error-box").hidden = true; }
 function setStatus(message) { $("status").textContent = message; }
 
 let CLASSES = [];        // 15 labelled classes with disease info
-let LEGACY_LABELS = [];  // 17-output order of the shipped trained model
-let INFO_BY_ID = {};     // label id -> display info (15 classes + 2 extras)
+let MODEL_LABELS = [];   // 15-class output order of the retrained model
+let INFO_BY_ID = {};     // label id -> display info (15 classes)
 let currentFile = null;
 let currentSample = null; // real sample leaf with a known true label
 
@@ -76,10 +58,10 @@ async function loadLabels() {
   if (!res.ok) throw new Error("labels.json HTTP " + res.status);
   const data = await res.json();
   CLASSES = data.classes;
-  LEGACY_LABELS = data.legacy_labels_17;
-  if (!Array.isArray(LEGACY_LABELS) || LEGACY_LABELS.length !== 17)
-    throw new Error("labels.json legacy_labels_17 must list the model's 17 outputs");
-  INFO_BY_ID = { ...LEGACY_EXTRA_INFO };
+  MODEL_LABELS = CLASSES.map((c) => c.id);
+  if (MODEL_LABELS.length !== 15)
+    throw new Error("labels.json classes must list the model's 15 outputs");
+  INFO_BY_ID = {};
   for (const c of CLASSES) INFO_BY_ID[c.id] = c;
   $("class-list").innerHTML = CLASSES.map((c) =>
     `<div class="class-chip"><strong>${esc(c.crop)} — ${esc(c.name)}</strong>` +
@@ -111,7 +93,7 @@ async function loadModel() {
   if (!manifestRes.ok) throw new Error("Model manifest could not be loaded (HTTP " + manifestRes.status + ").");
   const manifest = await manifestRes.json();
   const chunkTexts = await Promise.all(manifest.chunks.map(async (name) => {
-    const res = await fetch("model-v1/" + name);
+    const res = await fetch("model-v2/" + name);
     if (!res.ok) throw new Error("Model chunk " + name + " could not be loaded (HTTP " + res.status + ").");
     return res.text();
   }));
@@ -140,9 +122,9 @@ function getSession() {
   return sessionPromise;
 }
 
-/* Preprocess exactly as in training (train_model.py): resize to 224x224
-   (nearest-neighbour, like Keras load_img / ImageDataGenerator) and rescale
-   pixels by 1/255. NOT MobileNetV2 preprocess_input. Returns NCHW float32. */
+/* Preprocess exactly as in retraining: bilinear resize to 224x224 and
+   rescale pixels by 1/255 (the ONNX graph then scales to [-1, 1]).
+   Returns NCHW float32. */
 async function preprocess(file) {
   const bmp = await createImageBitmap(file);
   try {
@@ -150,7 +132,7 @@ async function preprocess(file) {
     canvas.width = 224;
     canvas.height = 224;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true; // bilinear, as in retraining
     ctx.drawImage(bmp, 0, 0, 224, 224);
     const { data } = ctx.getImageData(0, 0, 224, 224);
     const input = new Float32Array(3 * 224 * 224);
@@ -167,13 +149,13 @@ async function preprocess(file) {
 }
 
 function toResult(probabilities) {
-  if (probabilities.length !== LEGACY_LABELS.length)
+  if (probabilities.length !== MODEL_LABELS.length)
     throw new Error("Model returned " + probabilities.length +
-      " outputs, expected " + LEGACY_LABELS.length + " — refusing to guess labels.");
+      " outputs, expected " + MODEL_LABELS.length + " — refusing to guess labels.");
   const order = probabilities.map((p, i) => [p, i]).sort((a, b) => b[0] - a[0]).slice(0, 3);
   return {
     predictions: order.map(([p, i]) => {
-      const label = LEGACY_LABELS[i];
+      const label = MODEL_LABELS[i];
       const info = INFO_BY_ID[label] || {};
       return {
         index: i, label,
@@ -219,10 +201,7 @@ function render(result) {
     note.hidden = true;
   }
   const retake = $("retake");
-  if (top.label === "PlantVillage") {
-    retake.hidden = false;
-    retake.textContent = "The model picked its stray “PlantVillage” training class, which is not a diagnosis — please retake a close, well-lit photo of a single bell pepper, potato or tomato leaf.";
-  } else if (top.confidence < LOW_CONFIDENCE) {
+  if (top.confidence < LOW_CONFIDENCE) {
     retake.hidden = false;
     retake.textContent = "Low confidence — please retake a close, well-lit photo of a single leaf against a plain background. Leaves outside bell pepper / potato / tomato are outside this model's classes.";
   } else {

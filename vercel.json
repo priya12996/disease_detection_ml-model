@@ -18,7 +18,7 @@
           "value": "public, max-age=31536000, immutable"
         }
       ],
-      "source": "/model-v1/(.*)"
+      "source": "/model-v2/(.*)"
     },
     {
       "headers": [

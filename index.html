@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Plant Disease Detection</title>
-<meta name="description" content="Plant leaf disease screening for bell pepper, potato and tomato using the trained MobileNetV2 CNN model (17 outputs), running in your browser with ONNX Runtime Web. Real inference — no demo predictions.">
+<meta name="description" content="Plant leaf disease screening for bell pepper, potato and tomato using the retrained MobileNetV2 CNN model (15 classes, 93.3% held-out test accuracy), running in your browser with ONNX Runtime Web. Real inference — no demo predictions.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
   <svg class="leaf-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20C8 14 13 9 20 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
   <div>
     <h1>Plant Disease Detection</h1>
-    <p class="subtitle">Bell pepper · Potato · Tomato — trained MobileNetV2 CNN (17 outputs), running in your browser</p>
+    <p class="subtitle">Bell pepper · Potato · Tomato — retrained MobileNetV2 CNN (15 classes), running in your browser</p>
   </div>
 </header>
 
@@ -51,15 +51,15 @@
   <section class="card">
     <h2>Supported classes</h2>
     <div id="class-list" class="class-list">Loading labels…</div>
-    <p class="hint">The trained model has 17 outputs: the 15 classes above plus two stray training folders (“Healthy” and “PlantVillage”). A “PlantVillage” result is not a diagnosis — the app asks for a retake.</p>
+    <p class="hint">The retrained model covers exactly these 15 classes. Leaves outside bell pepper / potato / tomato are out of scope.</p>
   </section>
 
   <p class="disclaimer">
     <strong>Disclaimer:</strong> This is an AI estimate, not a substitute for expert
     agronomist advice. Confirm before spraying chemicals or destroying plants.
-    Model accuracy was not recorded during training; in a spot-check on
-    30 held-out PlantVillage images (2 per class) the model was top-1 correct
-    on 15 — treat results as a first screening step, not a diagnosis.
+    The retrained model scored 93.3% top-1 accuracy on 3,097 held-out
+    PlantVillage test images, but real-field photos differ from dataset
+    photos — treat results as a first screening step, not a diagnosis.
   </p>
 </main>
 
