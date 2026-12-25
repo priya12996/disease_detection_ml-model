@@ -1,0 +1,37 @@
+{
+  "model": "best_model.h5 converted to ONNX (MobileNetV2 CNN, float16 weights, BatchNorm folded)",
+  "source_h5_bytes": 23659472,
+  "onnx_bytes": 4776816,
+  "onnx_sha256": "5892b5dcdc4805a6197b5f63b2b45297304d7824f49b93f5c799542e9a24cd83",
+  "encoding": "base64 text chunks; concatenate chunk files in order, strip whitespace, base64-decode",
+  "chunks": [
+    "chunk-00.b64.txt",
+    "chunk-01.b64.txt",
+    "chunk-02.b64.txt",
+    "chunk-03.b64.txt",
+    "chunk-04.b64.txt",
+    "chunk-05.b64.txt",
+    "chunk-06.b64.txt"
+  ],
+  "input": {
+    "name": "input",
+    "shape": [
+      1,
+      3,
+      224,
+      224
+    ],
+    "dtype": "float32",
+    "preprocessing": "RGB resize 224x224 (nearest), pixels/255"
+  },
+  "output": {
+    "name": "probabilities",
+    "shape": [
+      1,
+      17
+    ],
+    "label_order": "labels.json legacy_labels_17"
+  },
+  "converted": "2026-12-25",
+  "validation": "ONNX fp32 matched Keras probabilities on 12 val images; fp16 top-1 agreed with fp32 on 30/30 val images (2 per class). Model top-1 on that 30-image spot-check: 15/30."
+}
