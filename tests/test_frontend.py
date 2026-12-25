@@ -24,7 +24,7 @@ def test_ui_is_english_no_hinglish_or_devanagari():
 
 
 def test_real_cnn_inference_no_demo_prediction_path():
-    assert "Real CNN inference" in INDEX
+    assert "banner" not in INDEX.lower()  # Priya: no banner on the page
     assert "onnxruntime-web@1.21.0" in INDEX
     assert "InferenceSession.create" in APP_JS
     assert "legacy_labels_17" in APP_JS  # 17-output label order
