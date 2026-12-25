@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Plant Disease Detection</title>
-<meta name="description" content="Demo-mode plant leaf disease screening for bell pepper, potato and tomato. The trained MobileNetV2 model has 17 outputs; its backend is not connected yet, so results shown are labelled demo samples, not real inference.">
+<meta name="description" content="Plant leaf disease screening for bell pepper, potato and tomato using the trained MobileNetV2 CNN model (17 outputs), running in your browser with ONNX Runtime Web. Real inference — no demo predictions.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,18 +12,16 @@
   <svg class="leaf-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20C8 14 13 9 20 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
   <div>
     <h1>Plant Disease Detection</h1>
-    <p class="subtitle">Bell pepper · Potato · Tomato (trained MobileNetV2 model: 17 outputs; the demo below lists 15 labelled classes)</p>
+    <p class="subtitle">Bell pepper · Potato · Tomato — trained MobileNetV2 CNN (17 outputs), running in your browser</p>
   </div>
 </header>
 
-<div id="demo-banner" class="demo-banner">
-  <strong>Demo mode</strong> — sample predictions only, <strong>not</strong> real
-  inference. The trained 17-output model backend is not connected yet
-  (it needs a Hugging Face Space / backend deploy, then
-  <code>API_BASE_URL</code> in Vercel). Until the banner switches to
-  “Backend connected”, treat every result here as a demo — it is not a result from the trained model.
+<div id="model-banner" class="live-banner">
+  <strong>Real CNN inference</strong> — predictions come from the trained
+  MobileNetV2 model (<code>best_model.h5</code>, converted to ONNX), not from
+  sample/demo data. The model (~4.8 MB) downloads and loads on your first
+  Analyze, then runs on your device; your photo is not uploaded anywhere.
 </div>
-<div id="live-banner" class="live-banner" hidden>Backend connected — predictions come from the trained model.</div>
 
 <main>
   <section class="card">
@@ -31,6 +29,7 @@
     <div id="dropzone" tabindex="0" role="button" aria-label="Upload a leaf image">
       <p><strong>Drag &amp; drop</strong> a leaf photo here, or click to choose</p>
       <p class="hint">A clear, close-up photo of one leaf — JPG / PNG / WebP, max 10 MB, at least 32×32 pixels</p>
+      <p class="hint">Only bell pepper, potato and tomato leaves: other plants are outside this model's classes and will be forced into one of them, sometimes confidently.</p>
       <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" hidden>
     </div>
     <div class="row">
@@ -39,7 +38,7 @@
       <button id="analyze-btn" class="btn" disabled>Analyze</button>
     </div>
     <div class="samples">
-      <p class="hint">No leaf handy? Try a generated sample (demo):</p>
+      <p class="hint">No leaf handy? Try a real sample leaf photo (PlantVillage validation set) — it runs through the same trained model, and the button shows its true label:</p>
       <div class="row" id="sample-row"></div>
     </div>
     <img id="preview" alt="Leaf preview" hidden>
@@ -51,6 +50,7 @@
     <h2>2. Result</h2>
     <div id="top-result"></div>
     <div id="bars"></div>
+    <p id="sample-note" class="hint" hidden></p>
     <p id="retake" class="retake" hidden></p>
     <div id="info-cards"></div>
   </section>
@@ -58,19 +58,21 @@
   <section class="card">
     <h2>Supported classes</h2>
     <div id="class-list" class="class-list">Loading labels…</div>
+    <p class="hint">The trained model has 17 outputs: the 15 classes above plus two stray training folders (“Healthy” and “PlantVillage”). A “PlantVillage” result is not a diagnosis — the app asks for a retake.</p>
   </section>
 
   <p class="disclaimer">
     <strong>Disclaimer:</strong> This is an AI estimate, not a substitute for expert
     agronomist advice. Confirm before spraying chemicals or destroying plants.
-    Model accuracy was not recorded during training — treat results as a first
-    screening step.
+    Model accuracy was not recorded during training; in a spot-check on
+    30 held-out PlantVillage images (2 per class) the model was top-1 correct
+    on 15 — treat results as a first screening step, not a diagnosis.
   </p>
 </main>
 
-<footer>MobileNetV2 transfer learning · PlantVillage subset (pepper/potato/tomato) · FastAPI + static frontend</footer>
+<footer>MobileNetV2 CNN transfer learning · PlantVillage subset (pepper/potato/tomato) · ONNX Runtime Web (in-browser inference)</footer>
 
-<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -4,44 +4,62 @@ Upload a **bell pepper / potato / tomato** leaf photo and get the top-3 most
 likely conditions (disease or healthy) with confidence, symptoms, treatment
 and prevention guidance. The UI is in English.
 
-**Live demo:** 🟢 [disease-detection-ml-model.vercel.app](https://disease-detection-ml-model.vercel.app) _(demo mode)_
-**API:** _real model backend ready to deploy — Hugging Face Spaces steps below_
+**Live:** 🟢 [disease-detection-ml-model.vercel.app](https://disease-detection-ml-model.vercel.app)
+_(real CNN inference in the browser — no demo mode, no backend needed)_
 
-> **Demo mode:** until the backend is deployed and `API_BASE_URL` is set in
-> Vercel, the frontend runs in a clearly-labelled demo mode with sample
-> predictions. It never pretends demo output came from the trained model.
-> Bundled sample buttons always show their known label, marked as demo.
+> **Real model, in your browser:** the trained Keras MobileNetV2 CNN
+> (`best_model.h5`, 17 outputs) was converted to ONNX and runs on-device via
+> ONNX Runtime Web (WASM). The model (~4.8 MB) downloads on first Analyze;
+> your photo is never uploaded. If the model cannot load, the UI shows an
+> error — it never substitutes sample/demo predictions.
 
 ## Architecture
 
 ```
 Browser (static frontend, Vercel)
-  index.html / style.css / app.js / config.js
-  api/config.js  <-- hands the Vercel API_BASE_URL env var to the page
-  labels.json    <-- single source of truth for class order + disease info
-        |  POST /predict (multipart image, JPG/PNG/WebP, max 10 MB)
+  index.html / style.css / app.js
+  labels.json          <-- single source of truth for class order + disease info
+  model-v1/manifest.json + chunk-*.b64.txt
+                       <-- trained model as ONNX (float16 weights), stored as
+                           base64 text chunks, decoded + SHA-256-checked in JS
+  samples/             <-- real PlantVillage validation leaf photos (base64),
+                           run through the same model path as user uploads
+  ONNX Runtime Web 1.21.0 (CDN, WASM, single-threaded)
+        |
         v
-FastAPI backend (Hugging Face Spaces Docker, or Render)  main.py
-  resize 224x224 -> /255 -> best_model.h5 (MobileNetV2) -> top-3 JSON
-  GET /health (model status), GET /labels, env-driven CORS,
-  upload validation (type/size/magic bytes/pixels), per-IP rate limit,
-  structured error JSON, flagged demo fallback if the model can't load
+  resize 224x224 (nearest) -> pixels/255 -> MobileNetV2 CNN -> top-3 of 17
+
+Optional FastAPI backend (main.py) — same model/preprocessing via TensorFlow,
+for API use; the live frontend does not need it.
 ```
 
 - **Model:** Keras MobileNetV2 transfer learning (`train_model.py`):
   ImageNet weights, last 30 layers fine-tuned, GAP → Dense(128) → Dropout(0.3)
-  → softmax. Trained on a PlantVillage subset with augmentation +
+  → Dense(17, softmax). Trained on a PlantVillage subset with augmentation +
   `rescale=1/255`.
-- **Verified model facts (17 Dec 2026):** `best_model.h5` (23,659,472 bytes)
-  was inspected directly with h5py — Keras **2.13.1**, input
-  `(None, 224, 224, 3)`, final layer **Dense(17, softmax)**, kernel
-  `(128, 17)`. Real inference therefore needs a Keras-2 TensorFlow
-  (`tensorflow-cpu==2.15.0` on Python 3.11, pinned in `requirements.txt`);
-  TF ≥ 2.16 (Keras 3) legacy `.h5` loading is unreliable for this file.
-- **Accuracy: unknown.** No validation accuracy / confusion matrix was
-  recorded during training, and none is claimed here.
-- **Preprocessing contract:** 224×224 resize, pixels ÷ 255 — exactly as in
-  training (`rescale=1./255`). Not MobileNetV2 `preprocess_input`.
+- **Conversion (25 Dec 2026):** `tools/convert_h5_to_onnx.py` reads the layer
+  graph + trained weights directly from `best_model.h5` (h5py, no TensorFlow
+  needed), folds each BatchNormalization into the preceding convolution
+  (exact at inference), and emits ONNX opset 13 with float16-stored weights
+  (cast to float32 in-graph). Same trained weights — no retraining, no
+  substitute model. ONNX size 4,776,816 bytes (fp32 would be ~9.1 MB;
+  int8 was rejected: top-1 agreement with fp32 only 25/30 and confidence
+  drift up to 0.83 on validation images).
+- **Verified parity:** ONNX fp32 probabilities matched Keras (JAX backend,
+  legacy-h5 config patched for Keras 3) to 4 decimal places on 12 labelled
+  validation images; the shipped float16 ONNX agreed with fp32 on top-1 for
+  **30/30** validation images (2 per class), max probability difference 0.045.
+- **Accuracy — honest spot-check:** no validation accuracy was recorded during
+  training. On 30 held-out `dataset/val` images (first 2 per class,
+  nearest-resize + /255), the model was top-1 correct on **15/30**. It is
+  strong on some classes (pepper bacterial spot, tomato healthy, tomato
+  yellow leaf curl: 2/2 each) and weak/confused on others (potato late
+  blight, tomato early blight, leaf mold: 0/2). Treat output as a first
+  screening step, not a diagnosis. Retraining without the stray folders
+  (below) is the obvious next improvement.
+- **Preprocessing contract:** 224×224 resize (nearest-neighbour), pixels ÷ 255
+  — exactly as in training (`rescale=1./255`). Not MobileNetV2
+  `preprocess_input` (tested: worse), not BGR.
 
 ## Classes — read this before trusting a label
 
@@ -56,62 +74,41 @@ Tomato_Septoria_leaf_spot, Tomato_Spider_mites_Two_spotted_spider_mite,
 Tomato__Target_Spot, Tomato__Tomato_YellowLeaf__Curl_Virus,
 Tomato__Tomato_mosaic_virus, Tomato_healthy`
 
-**But the shipped model has 17 outputs, not 15** (verified above). At
-training time two extra folders — `Healthy` (index 0) and `PlantVillage`
-(index 3) — were present, so the correct order for this model is the
-original 17-line list, stored as `legacy_labels_17` in `labels.json`.
-`main.py` checks output width at inference: 17 → legacy order, 15 →
-`labels.json` classes (only after a retrain), anything else → explicit
-error instead of silently wrong labels. A top prediction of `PlantVillage`
-is **not a diagnosis** — the API/UI say so and ask for a retake. What images
-were in those two stray folders, and the model's accuracy, remain unknown.
+**But the shipped model has 17 outputs, not 15** (verified 17 Dec 2026 by
+inspecting `best_model.h5` with h5py: Keras 2.13.1, input `(None,224,224,3)`,
+final Dense(17, softmax), kernel `(128,17)`). At training time two extra
+folders — `Healthy` (index 0) and `PlantVillage` (index 3) — were present, so
+the correct order for this model is the original 17-line list, stored as
+`legacy_labels_17` in `labels.json` and used by both the frontend and
+`main.py`. Alternative mappings were spot-checked and scored worse
+(first-15: 0/30, last-15: 12/30, legacy-17: 15/30). A top prediction of
+`PlantVillage` is **not a diagnosis** — the UI says so and asks for a retake.
+Leaves outside bell pepper/potato/tomato are out of scope; the model will
+still force one of its 17 classes, so check the confidence and retake hint.
 
-## Deploy the real backend — Hugging Face Spaces (recommended, free)
+## Rebuild the ONNX model
 
-Free CPU Spaces have enough RAM for TensorFlow; Render's free 512 MB does
-not (see below). Priya's steps (~5 minutes, mostly waiting for the build):
+```bash
+pip install h5py onnx numpy   # no TensorFlow needed
+python tools/convert_h5_to_onnx.py best_model.h5 model.onnx --mode fp16
+# modes: fp32 (~9.1 MB), fp16 (shipped, ~4.8 MB), int8 (~2.4 MB, not shipped)
+```
 
-1. **Sign up / log in** at [huggingface.co](https://huggingface.co)
-   (Continue with GitHub is fine), then **New → Space**. Name it e.g.
-   `plant-disease-api`, SDK: **Docker**, template: **Blank**, hardware:
-   **CPU basic (free)**, visibility: Public. Create Space.
-2. **Upload 6 files** to the Space (Files tab → Add file → Upload files):
-   `Dockerfile`, `main.py`, `labels.json`, `requirements.txt`,
-   `best_model.h5` (download it from this GitHub repo first — 23.6 MB),
-   and `SPACE_README.md` **renamed to `README.md`**. Commit. The Space
-   builds automatically (first build ~5–10 min for TensorFlow).
-3. When the Space shows **Running**, open
-   `https://<your-username>-plant-disease-api.hf.space/health` and check
-   `"model_loaded": true` and `"model_output_width": 17`. If
-   `model_loaded` is false, `demo_reason` on that page says why.
-4. **Connect the frontend:** Vercel → `disease-detection-ml-model` project →
-   Settings → Environment Variables → add
-   `API_BASE_URL = https://<your-username>-plant-disease-api.hf.space`
-   (no trailing slash) → Deployments → Redeploy. Open the live site: the
-   demo banner should switch to "Backend connected". No code edit needed —
-   `api/config.js` passes the env var to the page.
-
-Optional Space setting: `CORS_ORIGINS=https://disease-detection-ml-model.vercel.app`
-(unset already allows `*.vercel.app`).
-
-### Alternative: Render
-
-`render.yaml` is a ready blueprint (Python 3.11.9, health check `/health`).
-**Honest sizing note:** TensorFlow needs roughly 1–2 GB RAM at
-import/inference. Render free/starter (512 MB) will very likely OOM and
-serve flagged demo responses; the blueprint therefore selects the
-`standard` (2 GB) plan. Use HF Spaces if you want it free.
+The shipped copy lives in `model-v1/` as base64 text chunks (the GitHub
+snapshot push used for this repo accepts UTF-8 text only) with a manifest
+recording byte size + SHA-256, which `app.js` verifies after download.
 
 ## Run locally
 
-Frontend (demo mode works with no backend):
+Frontend (real in-browser inference; needs internet once for the ONNX
+Runtime Web CDN):
 
 ```bash
 python -m http.server 8000   # open http://localhost:8000
 ```
 
-Backend (real inference needs Python 3.11 + TensorFlow + `best_model.h5`
-from this repo root):
+Optional backend API (real inference needs Python 3.11 + TensorFlow +
+`best_model.h5` from this repo root):
 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
@@ -121,40 +118,19 @@ curl localhost:8000/health
 curl -F file=@test_leaf.jpg localhost:8000/predict
 ```
 
-Then open the frontend with `?api=http://localhost:8000`, or set
-`API_BASE_URL` in Vercel / `window.API_BASE_URL` in `config.js`.
 Without TensorFlow the API still starts and `/predict` returns
-`{"demo": true, ...}` sample results. CLI: `python predict.py test_leaf.jpg`.
+`{"demo": true, ...}` flagged sample results (backend only — the live
+frontend has no demo path). CLI: `python predict.py test_leaf.jpg`.
+`Dockerfile`/`render.yaml`/`SPACE_README.md` remain for hosting that API
+(Hugging Face Spaces Docker recommended; Render free 512 MB likely OOMs
+with TensorFlow).
 
-Tests (no TensorFlow needed — mock models, incl. a 17-output mock):
+Tests (no TensorFlow needed — mock models + frontend/model-integrity checks):
 
 ```bash
 pip install -r requirements-test.txt
-python -m pytest tests/ -q   # 15 tests
+python -m pytest tests/ -q
 ```
-
-## Why not in-browser TF.js / ONNX? (feasibility, re-checked 17 Dec 2026)
-
-Conversion was re-attempted on paper with fresh evidence and is **not
-shippable from this environment**, so it was not faked:
-
-- The model was not in the local workspace (only in this GitHub repo,
-  23.6 MB); it was downloaded and verified (git blob SHA matches), and its
-  17-output/Keras-2.13.1 shape confirmed via h5py.
-- Disk is no longer the blocker (~148 GB free), but the shared VM had only
-  ~0.2–0.3 GB RAM available — importing TensorFlow (1–2 GB) risks OOM.
-  The local Python is 3.12, for which the Keras-2 TF 2.15 line has no
-  wheels; TF 2.16+/Keras 3 may not load this legacy `.h5` cleanly.
-- Even a successful conversion produces binary weight shards
-  (TF.js/ONNX, ~9–14 MB), and the GitHub snapshot push used for this repo
-  only accepts UTF-8 text files (16 MiB total) — the converted model
-  cannot be committed through it. A normal `git push` from Priya's laptop
-  could, after converting there with Python 3.11 + TF 2.15 and
-  parity-testing against `predict.py` on labelled `dataset/val` images
-  (remember: 17 outputs, legacy order).
-
-The HF Spaces backend above reaches real inference sooner, with no
-conversion risk.
 
 ## Dataset note
 

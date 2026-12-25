@@ -1,5 +1,9 @@
-"""Frontend regression checks: English UI, honest demo labelling, upload
-validation present. Static checks only (no browser needed)."""
+"""Frontend regression checks: English UI, real in-browser CNN inference
+(no demo prediction path), upload validation, bundled model integrity.
+Static checks only (no browser needed)."""
+import base64
+import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -19,11 +23,21 @@ def test_ui_is_english_no_hinglish_or_devanagari():
             assert word not in lowered, f"Hinglish UI text found: {word}"
 
 
-def test_demo_labelling_is_clear_english():
-    assert "Demo mode" in INDEX
-    assert "not" in INDEX and "real" in INDEX and "inference" in INDEX
-    assert "not a result from the trained model" in INDEX
-    assert "demo sample" in APP_JS  # bundled samples stay labelled
+def test_real_cnn_inference_no_demo_prediction_path():
+    assert "Real CNN inference" in INDEX
+    assert "onnxruntime-web@1.21.0" in INDEX
+    assert "InferenceSession.create" in APP_JS
+    assert "legacy_labels_17" in APP_JS  # 17-output label order
+    # The old demo/sample prediction machinery must stay gone.
+    for gone in ("demoPredict", "demo-banner", "showDemo", "sampleKnownLabel",
+                 "generated sample", "API_BASE + \"/predict\""):
+        assert gone not in APP_JS and gone not in INDEX, gone
+
+
+def test_preprocessing_matches_training():
+    assert "imageSmoothingEnabled = false" in APP_JS  # nearest resize
+    assert "/ 255" in APP_JS  # rescale=1./255, not preprocess_input
+    assert "[1, 3, 224, 224]" in APP_JS
 
 
 def test_upload_validation_rules_present():
@@ -34,3 +48,26 @@ def test_upload_validation_rules_present():
     assert "createImageBitmap" in APP_JS  # decode check before Analyze
     for ext in (".jpg", ".jpeg", ".png", ".webp"):
         assert ext in APP_JS
+
+
+def test_bundled_onnx_model_chunks_match_manifest():
+    manifest = json.loads((ROOT / "model-v1" / "manifest.json").read_text())
+    b64 = "".join((ROOT / "model-v1" / name).read_text()
+                  for name in manifest["chunks"])
+    model = base64.b64decode("".join(b64.split()))
+    assert len(model) == manifest["onnx_bytes"]
+    assert hashlib.sha256(model).hexdigest() == manifest["onnx_sha256"]
+    assert manifest["output"]["shape"] == [1, 17]
+
+
+def test_real_sample_leaves_present_and_labelled():
+    samples = json.loads((ROOT / "samples" / "samples.json").read_text())
+    labels = json.loads((ROOT / "labels.json").read_text())
+    known = set(labels["legacy_labels_17"])
+    assert len(samples) >= 3
+    for sample in samples:
+        assert sample["true_label"] in known
+        raw = base64.b64decode(
+            "".join((ROOT / sample["file"]).read_text().split()))
+        assert raw[:3] == b"\xff\xd8\xff"  # real JPEG leaf photo
+        assert len(raw) == sample["bytes"]
