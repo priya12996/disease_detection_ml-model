@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Sample: bell pepper bacterial spot",
+    "true_label": "Pepper__bell___Bacterial_spot",
+    "file": "samples/pepper-bacterial-spot.jpg.b64.txt",
+    "source": "PlantVillage validation image from dataset/val/Pepper__bell___Bacterial_spot/",
+    "bytes": 26496
+  },
+  {
+    "name": "Sample: potato early blight",
+    "true_label": "Potato___Early_blight",
+    "file": "samples/potato-early-blight.jpg.b64.txt",
+    "source": "PlantVillage validation image from dataset/val/Potato___Early_blight/",
+    "bytes": 17949
+  },
+  {
+    "name": "Sample: tomato yellow leaf curl virus",
+    "true_label": "Tomato__Tomato_YellowLeaf__Curl_Virus",
+    "file": "samples/tomato-yellow-leaf-curl.jpg.b64.txt",
+    "source": "PlantVillage validation image from dataset/val/Tomato__Tomato_YellowLeaf__Curl_Virus/",
+    "bytes": 16243
+  },
+  {
+    "name": "Sample: healthy tomato",
+    "true_label": "Tomato_healthy",
+    "file": "samples/tomato-healthy.jpg.b64.txt",
+    "source": "PlantVillage validation image from dataset/val/Tomato_healthy/",
+    "bytes": 18557
+  }
+]
