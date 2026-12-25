@@ -1,0 +1,54 @@
+{
+  "model": "MobileNetV2 CNN (frozen ImageNet base) + ensemble of 6 trained MLP heads (4xDense128, 2xDense256), ONNX float16 weights, BatchNorm folded, dynamic batch for test-time augmentation",
+  "onnx_bytes": 7159250,
+  "onnx_sha256": "7e7f046bb4ba11c92e0adb4e5d9f3b9e5a324926194b3e59e08b492bfd3f8894",
+  "encoding": "base64 text chunks; concatenate chunk files in order, strip whitespace, base64-decode",
+  "chunks": [
+    "chunk-00.b64.txt",
+    "chunk-01.b64.txt",
+    "chunk-02.b64.txt",
+    "chunk-03.b64.txt",
+    "chunk-04.b64.txt",
+    "chunk-05.b64.txt",
+    "chunk-06.b64.txt",
+    "chunk-07.b64.txt",
+    "chunk-08.b64.txt",
+    "chunk-09.b64.txt"
+  ],
+  "input": {
+    "name": "input",
+    "shape": [
+      "batch",
+      3,
+      224,
+      224
+    ],
+    "dtype": "float32",
+    "preprocessing": "5 TTA views (original, h-flip, v-flip, +12deg, -12deg), RGB resize 224x224 bilinear, pixels/255; graph scales to [-1,1]; browser averages probabilities over views"
+  },
+  "output": {
+    "name": "probabilities",
+    "shape": [
+      "batch",
+      42
+    ],
+    "label_order": "labels.json classes (42)"
+  },
+  "dataset": "PlantVillage full 38 classes, 54305 images (HF BrandonFors/Plant-Diseases-PlantVillage-Dataset parquet) + rose 4 classes, 10000 augmented images (HF Project-AgML/roseleafset_disease_classification augmented split, CC-BY-4.0, derived from 3113 originals); stratified split seed42 train 45013 / val 9646 / test 9646; train original + 1 strong-augmented copy (90026 feature vectors)",
+  "training": "Frozen ImageNet MobileNetV2 GAP 1280-d features; 6 MLP heads (Dense128/256 ReLU, Dropout 0.3-0.4, Dense42 softmax), label smoothing 0.05, Adam lr1e-3 cosine decay, batch128, balanced/sqrt class weights, early stopping on val loss; probabilities averaged in-graph",
+  "metrics": {
+    "val_accuracy": 0.9819,
+    "val_n": 9646,
+    "test_accuracy": 0.9837,
+    "test_n": 9646,
+    "test_accuracy_plantvillage_only": 0.9813,
+    "test_n_plantvillage": 8146,
+    "test_accuracy_rose_augmented_split": 0.9967,
+    "test_n_rose": 1500,
+    "test_accuracy_original15_subset": 0.9667,
+    "test_n_original15": 3420
+  },
+  "weakest_test_classes": "corn cercospora leaf spot recall 0.82, potato healthy 0.87, tomato target spot 0.87, tomato early blight 0.88",
+  "caveats": "Rose test images come from an augmented set, so rose accuracy is optimistic (augmented copies of the same originals can appear across splits). PlantVillage images are lab-style single leaves; field photos score lower.",
+  "converted": "2026-12-26"
+}
