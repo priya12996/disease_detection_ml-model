@@ -8,6 +8,10 @@
 const ORT_WASM_PATHS = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/";
 const MODEL_MANIFEST_URL = "model-v3/manifest.json";
 const MODEL_DIR = "model-v3/";
+/* Cache-bust JSON/text assets: an earlier deploy served /samples/* as
+   immutable for a year, so browsers kept the old sample list. Bump this
+   whenever labels/samples change. */
+const ASSET_VERSION = "v3";
 const LOW_CONFIDENCE = 0.6;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -40,6 +44,12 @@ function showError(message) {
 }
 function clearError() { $("error-box").hidden = true; }
 function setStatus(message) { $("status").textContent = message; }
+/* Hide any previous result as soon as a new photo/sample is chosen, so a
+   stale prediction never sits under a new preview. */
+function clearResult() {
+  $("results-card").hidden = true;
+  setStatus("");
+}
 
 let CLASSES = [];
 let MODEL_LABELS = [];
@@ -50,7 +60,7 @@ let currentSample = null; // real sample leaf with a known true label
 const $ = (id) => document.getElementById(id);
 
 async function loadLabels() {
-  const res = await fetch("labels.json");
+  const res = await fetch("labels.json?" + ASSET_VERSION);
   if (!res.ok) throw new Error("labels.json HTTP " + res.status);
   const data = await res.json();
   CLASSES = data.classes;
@@ -241,8 +251,9 @@ async function setFile(file, sample = null) {
   if (!file) return;
   const token = ++fileToken;
   clearError();
+  clearResult();
   const metaError = validateUploadMeta(file);
-  if (metaError) { showError(metaError); return; }
+  if (metaError) { $("preview").hidden = true; showError(metaError); return; }
   // Decode-check before enabling Analyze: a renamed/corrupt file with an
   // image MIME type would otherwise fail late with a confusing result.
   setStatus("");
@@ -256,6 +267,7 @@ async function setFile(file, sample = null) {
   } catch {
     if (token !== fileToken) return;
     currentFile = null; currentSample = null;
+    $("preview").hidden = true;
     $("analyze-btn").disabled = true;
     showError("That image could not be opened — please try a clear leaf photo.");
     setStatus("");
@@ -307,7 +319,7 @@ $("analyze-btn").addEventListener("click", async () => {
    The button shows the sample's true label; the result is whatever the
    model actually predicts. */
 async function loadSamples() {
-  const res = await fetch("samples/samples.json");
+  const res = await fetch("samples/samples.json?" + ASSET_VERSION);
   if (!res.ok) return;
   const samples = await res.json();
   for (const sample of samples) {
@@ -317,8 +329,8 @@ async function loadSamples() {
     b.addEventListener("click", async () => {
       try {
         clearError();
-        setStatus("");
-        const fileRes = await fetch(sample.file);
+        clearResult();
+        const fileRes = await fetch(sample.file + "?" + ASSET_VERSION);
         if (!fileRes.ok) throw new Error("Sample photo could not be loaded (HTTP " + fileRes.status + ").");
         const bytes = base64ToBytes(await fileRes.text());
         const file = new File([bytes], sample.name.replace(/[^a-z0-9]+/gi, "_") + ".jpg",

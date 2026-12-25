@@ -76,3 +76,26 @@ def test_real_sample_leaves_present_and_labelled():
             "".join((ROOT / sample["file"]).read_text().split()))
         assert raw[:3] == b"\xff\xd8\xff"  # real JPEG leaf photo
         assert len(raw) == sample["bytes"]
+
+
+def test_v3_sample_buttons_and_ui_defect_fixes():
+    samples = json.loads((ROOT / "samples" / "samples.json").read_text())
+    assert [s["name"] for s in samples] == [
+        "Apple scab", "Rose black spot",
+        "Tomato yellow leaf curl", "Healthy tomato"]
+    css = (ROOT / "style.css").read_text(encoding="utf-8")
+    # hidden attribute must win over #preview{display:block}
+    assert "[hidden]{display:none!important}" in css
+    # even sample grid: 2x2 narrow, 4 across wide
+    assert "#sample-row{display:grid;grid-template-columns:repeat(2,1fr)" in css
+    assert "repeat(4,1fr)" in css
+    # stale result cleared on new selection; assets cache-busted
+    assert "function clearResult()" in APP_JS
+    assert APP_JS.count("clearResult();") >= 2
+    assert "ASSET_VERSION" in APP_JS
+    assert 'samples/samples.json?" + ASSET_VERSION' in APP_JS
+    vercel = json.loads((ROOT / "vercel.json").read_text())
+    by_source = {h["source"]: h["headers"][0]["value"]
+                 for h in vercel["headers"]}
+    assert "immutable" not in by_source["/samples/(.*)"]
+    assert "immutable" in by_source["/model-v3/(.*)"]
